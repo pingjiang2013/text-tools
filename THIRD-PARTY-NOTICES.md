@@ -1,12 +1,8 @@
-# Third-party notices
+# 第三方声明
 
 ## Anx Reader
 
-Some chapter-heading rules in `pattern_based_title_check.py` and
-`title_classifier.py`, and some sample headings in their tests, derive from the
-TXT chapter rules of [Anx Reader](https://github.com/Anxcye/anx-reader), by way
-of Pagetide (called book-reader in the comments), which is based on it.
-Anx Reader is used under this license:
+`pattern_based_title_check.py` 和 `title_classifier.py` 中的部分章节标题规则，以及它们的测试中的部分标题示例，源自 [Anx Reader](https://github.com/Anxcye/anx-reader) 的 TXT 分章规则，经由基于它开发的 Pagetide（代码注释中称为 book-reader）引入。Anx Reader 采用以下许可证：
 
 > MIT License
 >
@@ -30,20 +26,15 @@ Anx Reader is used under this license:
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
 
-## Libraries
+## 使用的库
 
-This repository does not contain these libraries; `uv` downloads them when a
-tool first runs.
+本仓库不包含这些库；工具首次运行时由 `uv` 下载。
 
-| Library | License |
+| 库 | 许可证 |
 |---|---|
 | [chardet](https://github.com/chardet/chardet) 5 | LGPL-2.1-or-later |
 | [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter) 6 | MIT |
 | [darkdetect](https://github.com/albertosottile/darkdetect) | BSD-3-Clause |
-| [packaging](https://github.com/pypa/packaging) | Apache-2.0 or BSD-2-Clause |
+| [packaging](https://github.com/pypa/packaging) | Apache-2.0 或 BSD-2-Clause |
 
-A program built with `build_exe.ps1` does contain them, along with Python,
-Tcl/Tk and the Roboto fonts that come with CustomTkinter. Anyone who
-distributes such a build must include their license notices, meet the LGPL's
-terms for chardet, and provide the source of Text Tools itself, as the GPL
-requires.
+用 `build_exe.ps1` 生成的程序则包含这些库，以及 Python、Tcl/Tk 和 CustomTkinter 自带的 Roboto 字体。分发这种程序时，必须附上它们的许可证声明，遵守 LGPL 对 chardet 的要求，并按 GPL 的要求提供文本工具本身的源代码。

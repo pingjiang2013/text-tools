@@ -1,63 +1,50 @@
-# Text Tools (文本工具)
+# 文本工具
 
-One window of tools for cleaning up plain text files, mainly Chinese novels and
-other books in TXT format. It runs on Mac and Windows and works offline. The
-interface is in Chinese.
+在一个窗口里整理纯文本文件的工具集，主要用于 TXT 格式的中文小说和其他书籍。支持 Mac 和 Windows，离线运行，界面为中文。
 
-## Tools
+## 工具
 
-| Tool | What it does |
+| 工具 | 作用 |
 |---|---|
-| 换行修复 | Joins paragraphs broken by hard line breaks, keeping chapter titles on their own lines |
-| 换行修复（简化） | The same with a simpler rule: joins a line to the next unless it ends a sentence |
-| 引号修复 | Moves a straight double quote wrongly placed at the start of a line back to the line before |
-| 按内容删行 | Deletes the lines that contain a given text |
-| 删除空行 | Deletes empty lines |
-| 删除半角空格 | Deletes half-width spaces from the body text, except between English words |
-| 统一章节号 | Writes every chapter number the same way, as 第十二章 |
-| 标题前后空行 | Puts an empty line above and below each chapter title |
-| 标题缩进 | Gives every chapter title the same indent |
-| 正文缩进 | Starts every line of body text with two full-width spaces |
-| 汉字替换为大 | Replaces every Chinese character outside chapter titles with 大 |
-| 全角转半角 | Converts full-width digits and letters to half-width |
-| 转换编码 | Saves the text in another encoding, such as UTF-8, UTF-16 or ANSI |
-| 文本合并 | Merges the text files in a folder, in Windows Explorer's name order |
+| 换行修复 | 把被硬换行拆开的段落接起来，章节标题保持独立 |
+| 换行修复（简化） | 作用相同，规则更简单：行尾没有标点或是逗号、顿号、分号、冒号时，接上下一行 |
+| 引号修复 | 把误放在下一行开头的英文双引号移回上一行末尾 |
+| 按内容删行 | 删除包含指定文字的整行 |
+| 删除空行 | 删除所有空行 |
+| 删除半角空格 | 删除正文中的半角空格，保留英文单词之间的空格 |
+| 统一章节号 | 把各种写法的章节号统一为“第十二章” |
+| 标题前后空行 | 在每个章节标题的上方和下方各加一个空行 |
+| 标题缩进 | 让所有章节标题的缩进一致 |
+| 正文缩进 | 让每个正文行都以两个全角空格开头 |
+| 汉字替换为大 | 把章节标题以外的每个汉字替换为“大” |
+| 全角转半角 | 把全角数字和英文字母转换为半角 |
+| 转换编码 | 把文本另存为其他编码，如 UTF-8、UTF-16 或 ANSI |
+| 文本合并 | 把文件夹中的文本文件按 Windows 资源管理器的名称顺序合并成一个文件 |
 
-The tools save their results to a new file and leave the input as it was. The
-exception is 文本合并, which also rewrites source files that aren't UTF-8 as
-UTF-8. It backs each one up as `.bak` first, unless you turn that off.
+各工具都把结果保存为新文件，不修改原文件。只有“文本合并”例外：它还会把不是 UTF-8 的源文件改写为 UTF-8，改写前默认备份为 `.bak`，这项备份可以关闭。
 
-## Running
+## 运行
 
-Install [uv](https://docs.astral.sh/uv/), which fetches Python and the
-libraries by itself the first time. Then double-click `text_tools_gui.command`
-on a Mac or `text_tools_gui.cmd` on Windows, or run:
+先安装 [uv](https://docs.astral.sh/uv/)，首次运行时它会自动下载 Python 和所需的库（这一步需要联网）。然后在 Mac 上双击 `text_tools_gui.command`，在 Windows 上双击 `text_tools_gui.cmd`，或者运行：
 
     uv run text_tools_gui.py
 
-Several tools also work from the command line, for example:
+部分工具也可以在命令行中使用，例如：
 
     uv run fix_text_linebreaks.py input.txt -o output.txt
 
-`concat_videos.py` is a separate command-line script that joins the videos in a
-folder; it needs [FFmpeg](https://ffmpeg.org/).
+`concat_videos.py` 是单独的命令行脚本，用于拼接一个文件夹中的视频，需要安装 [FFmpeg](https://ffmpeg.org/)。
 
-To build a Windows `.exe`, run `pwsh -File build_exe.ps1` on Windows with
-PowerShell 7. Read [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) before
-distributing it.
+要生成 Windows 的 `.exe`，请在 Windows 上用 PowerShell 7 运行 `pwsh -File build_exe.ps1`。分发之前请先阅读[第三方声明](THIRD-PARTY-NOTICES.md)。
 
-## Tests
+## 测试
 
     uv run --no-project --with-requirements requirements-test.txt python run_tests.py --all
 
-## License
+## 许可证
 
 Copyright (C) 2026 pingjiang2013
 
-Text Tools is free software: you can redistribute it and/or modify it under the
-terms of the GNU General Public License, version 3, as published by the Free
-Software Foundation (SPDX: `GPL-3.0-only`). It comes with no warranty. See
-[LICENSE](LICENSE) for the full text.
+本程序是自由软件：你可以依据自由软件基金会发布的 GNU 通用公共许可证第 3 版（SPDX：`GPL-3.0-only`）的条款，重新分发和修改它。本程序不提供任何担保。许可证全文（英文）见 [LICENSE](LICENSE)。
 
-Some chapter-heading rules derive from Anx Reader, which is under the MIT
-License; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+部分章节标题规则源自采用 MIT 许可证的 Anx Reader，详见[第三方声明](THIRD-PARTY-NOTICES.md)。
