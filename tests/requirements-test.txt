@@ -1,0 +1,4 @@
+# Everything run_tests.py needs. Use it with:
+#   uv run --no-project --with-requirements tests/requirements-test.txt python tests/run_tests.py --all
+chardet>=5,<6
+customtkinter>=6,<7

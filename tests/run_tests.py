@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""运行当前目录下的 unittest 测试文件。
+"""运行本目录下的 unittest 测试文件，被测试的代码在 ../src。
 
-用法：
-    python run_tests.py                 # 交互选择一个或多个测试文件
-    python run_tests.py --list          # 列出测试文件和测试数量
-    python run_tests.py --all -v        # 运行全部测试并显示详细名称
-    python run_tests.py test_merge_texts.py test_fix_quotes.py
+用法（在仓库的根目录）：
+    python tests/run_tests.py                 # 交互选择一个或多个测试文件
+    python tests/run_tests.py --list          # 列出测试文件和测试数量
+    python tests/run_tests.py --all -v        # 运行全部测试并显示详细名称
+    python tests/run_tests.py test_merge_texts.py test_fix_quotes.py
 
 安装全部测试依赖后运行：
-    uv run --no-project --with-requirements requirements-test.txt python run_tests.py --all
+    uv run --no-project --with-requirements tests/requirements-test.txt python tests/run_tests.py --all
 
 双击 run_tests.command（Mac）或 run_tests.cmd（Windows）即用 Python 3.13 运行全部测试。
 """
@@ -19,8 +19,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+SOURCE = ROOT.parent / "src"
+for directory in (ROOT, SOURCE):
+    if str(directory) not in sys.path:
+        sys.path.insert(0, str(directory))
 
 from util_common import list_candidate_files, pick_files
 
@@ -167,7 +169,7 @@ def run_modules(modules, verbose=False):
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="列出并运行当前目录下的 unittest 测试文件。"
+        description="列出并运行 tests 目录下的 unittest 测试文件。"
     )
     parser.add_argument(
         "tests",
@@ -198,7 +200,7 @@ def main(argv=None):
     args = parse_args(argv)
     test_files = discover_test_files()
     if not test_files:
-        print(f"当前目录没有找到 test_*.py: {ROOT}", file=sys.stderr)
+        print(f"没有找到 test_*.py: {ROOT}", file=sys.stderr)
         return 2
 
     if args.list:

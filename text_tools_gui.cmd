@@ -9,10 +9,10 @@ if errorlevel 1 (
 )
 
 rem Install any missing dependencies here, where failures stay visible.
-uv sync --quiet --script text_tools_gui.py
+uv sync --quiet --script src\text_tools_gui.py
 if errorlevel 1 goto :failed
 
-start "" uvw run --quiet text_tools_gui.py
+start "" uvw run --quiet src\text_tools_gui.py
 exit /b 0
 
 :failed

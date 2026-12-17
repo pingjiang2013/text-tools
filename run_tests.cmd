@@ -13,7 +13,7 @@ if errorlevel 1 (
 )
 set "ARGS=%*"
 if not defined ARGS set "ARGS=--all"
-uv run --quiet --no-project --python 3.13 --with-requirements requirements-test.txt python run_tests.py %ARGS%
+uv run --quiet --no-project --python 3.13 --with-requirements tests\requirements-test.txt python tests\run_tests.py %ARGS%
 set "STATUS=%errorlevel%"
 :done
 echo.

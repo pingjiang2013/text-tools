@@ -2,7 +2,7 @@
 # Builds dist/TextTools.dmg: 文本工具.app, the text tools window with Python and
 # every dependency inside, to drag to Applications. Run on a Mac:
 #
-#     ./build_app.sh
+#     packaging/build_app.sh
 #
 # Needs only uv (https://docs.astral.sh/uv/); it fetches Python and PyInstaller
 # itself. The app runs on the kind of processor it was built on. It is signed
@@ -14,8 +14,9 @@ command -v uv >/dev/null || { echo "Cannot find uv. Install it from https://docs
 
 name=TextTools
 title=文本工具
-root=$(cd "$(dirname "$0")" && pwd)
-main=$root/text_tools_gui.py
+root=$(cd "$(dirname "$0")/.." && pwd)
+source=$root/src
+main=$source/text_tools_gui.py
 dist=$root/dist
 build=$root/build
 version=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$main")
@@ -28,11 +29,11 @@ export UV_PYTHON_INSTALL_DIR=/private/tmp/text-tools-python
 # The app's own dependencies come from the list at the top of text_tools_gui.py.
 uv run --quiet --no-project --managed-python --python 3.13 --with-requirements "$main" --with 'pyinstaller>=6.15,<7' \
     pyinstaller --noconfirm --clean --log-level WARN --windowed --onedir --name "$name" \
-    --icon "$root/text_tools.icns" --osx-bundle-identifier io.github.pingjiang2013.text-tools \
+    --icon "$root/packaging/text_tools.icns" --osx-bundle-identifier io.github.pingjiang2013.text-tools \
     --distpath "$dist" --workpath "$build" --specpath "$build" \
     --collect-data customtkinter \
-    --add-data "$root/text_tools.ico:." \
-    --add-data "$root/text_tools.png:." \
+    --add-data "$source/text_tools.ico:." \
+    --add-data "$source/text_tools.png:." \
     "$main"
 
 stage=$build/dmg

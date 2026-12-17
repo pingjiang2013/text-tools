@@ -41,19 +41,21 @@
 
 先安装 [uv](https://docs.astral.sh/uv/)，首次运行时它会自动下载 Python 和所需的库（这一步需要联网）。然后双击 `text_tools_gui.cmd`（Mac 上是 `text_tools_gui.command`），或者运行：
 
-    uv run text_tools_gui.py
+    uv run src/text_tools_gui.py
 
 部分工具也可以在命令行中使用，例如：
 
-    uv run fix_text_linebreaks.py input.txt -o output.txt
+    uv run src/fix_text_linebreaks.py input.txt -o output.txt
 
-`concat_videos.py` 是单独的命令行脚本，用于拼接一个文件夹中的视频，需要安装 [FFmpeg](https://ffmpeg.org/)。
+`src/concat_videos.py` 是单独的命令行脚本，用于拼接一个文件夹中的视频，需要安装 [FFmpeg](https://ffmpeg.org/)。
 
-要自己生成 `.exe`，请在 Windows 上用 PowerShell 7 运行 `pwsh -File build_exe.ps1`；要生成 Mac 版的 `.dmg`，请在 Mac 上运行 `./build_app.sh`。分发之前请先阅读[第三方声明](THIRD-PARTY-NOTICES.md)。
+要自己生成 `.exe`，请在 Windows 上用 PowerShell 7 运行 `pwsh -File packaging/build_exe.ps1`；要生成 Mac 版的 `.dmg`，请在 Mac 上运行 `packaging/build_app.sh`。分发之前请先阅读[第三方声明](THIRD-PARTY-NOTICES.md)。
 
 ## 测试
 
-    uv run --no-project --with-requirements requirements-test.txt python run_tests.py --all
+    uv run --no-project --with-requirements tests/requirements-test.txt python tests/run_tests.py --all
+
+也可以双击 `run_tests.cmd`（Windows）或 `run_tests.command`（Mac）。
 
 ## 许可证
 
