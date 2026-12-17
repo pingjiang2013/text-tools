@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import text_editor
 
@@ -58,12 +58,48 @@ class EditorCommandTests(unittest.TestCase):
         self.assertEqual(vscode[0], self.directory / "VS Code" / "Code.exe")
 
     def test_windows_prefers_notepad_plus_plus(self):
-        editors = text_editor._windows_editors()
+        program = self.program("notepad++.exe")
+        with patch.object(text_editor, "_registered_program", return_value=program) as find:
+            editors = text_editor._windows_editors()
 
-        self.assertEqual(
-            editors[0],
-            (text_editor.PORTABLE_NOTEPAD_PLUS_PLUS, text_editor._notepad_plus_plus),
-        )
+        find.assert_called_once_with("notepad++.exe")
+        self.assertEqual(editors[0], (program, text_editor._notepad_plus_plus))
+
+    def registered(self, entries):
+        """What is found when the registry holds entries: {root: path}."""
+        registry = MagicMock(HKEY_CURRENT_USER="user", HKEY_LOCAL_MACHINE="machine")
+
+        def open_key(root, key):
+            self.assertEqual(key, text_editor.APP_PATHS + r"\notepad++.exe")
+            if root not in entries:
+                raise FileNotFoundError(key)
+            opened = MagicMock()
+            opened.__enter__.return_value = root
+            return opened
+
+        registry.OpenKey.side_effect = open_key
+        registry.QueryValueEx.side_effect = lambda root, name: (entries[root], 1)
+        with patch.object(text_editor, "winreg", registry):
+            return text_editor._registered_program("notepad++.exe")
+
+    def test_registry_gives_the_program(self):
+        user = self.program("user", "notepad++.exe")
+        machine = self.program("machine", "notepad++.exe")
+        missing = str(self.directory / "missing.exe")
+        for entries, expected in (
+            ({"machine": str(machine)}, machine),
+            ({"machine": f'"{machine}"'}, machine),
+            ({"user": str(user), "machine": str(machine)}, user),
+            ({"user": missing, "machine": str(machine)}, machine),
+            ({"machine": missing}, None),
+            ({}, None),
+        ):
+            with self.subTest(entries):
+                self.assertEqual(self.registered(entries), expected)
+
+    def test_without_a_registry_no_program_is_found(self):
+        with patch.object(text_editor, "winreg", None):
+            self.assertIsNone(text_editor._registered_program("notepad++.exe"))
 
     def test_without_an_editor_nothing_is_started(self):
         with patch.object(text_editor, "editor_command", return_value=None), patch.object(

@@ -9,8 +9,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-# A portable copy, which Windows has no record of.
-PORTABLE_NOTEPAD_PLUS_PLUS = Path(r"C:\Soft\notepad++\notepad++.exe")
+try:
+    import winreg
+except ImportError:  # not Windows
+    winreg = None
+
+# Where installers record the full path of their program.
+APP_PATHS = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"
 
 
 def _colon_line(path: str, line: int) -> list:
@@ -27,6 +32,23 @@ def _notepad_plus_plus(path: str, line: int) -> list:
 
 def _xed(path: str, line: int) -> list:
     return ["--line", str(line), path]
+
+
+def _registered_program(name: str) -> Path | None:
+    """The path the registry gives for name, such as notepad++.exe."""
+    if winreg is None:
+        return None
+    # The user's own entry comes before the one for all users, as in Windows.
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(root, rf"{APP_PATHS}\{name}") as key:
+                value, _ = winreg.QueryValueEx(key, "")
+        except OSError:
+            continue
+        program = os.path.expandvars(value.strip().strip('"')) if isinstance(value, str) else ""
+        if os.path.isfile(program):  # an uninstalled program can leave its entry
+            return Path(program)
+    return None
 
 
 def _windows_editors() -> list:
@@ -47,8 +69,7 @@ def _windows_editors() -> list:
         # cmd.exe misread characters such as & in a file name.
         vscode.insert(0, Path(command).parent.parent / "Code.exe")
     return [
-        (PORTABLE_NOTEPAD_PLUS_PLUS, _notepad_plus_plus),
-        *((folder / "Notepad++" / "notepad++.exe", _notepad_plus_plus) for folder in folders),
+        (_registered_program("notepad++.exe"), _notepad_plus_plus),
         *((path, _vscode) for path in vscode),
         *((folder / "Sublime Text" / "sublime_text.exe", _colon_line) for folder in folders),
     ]
