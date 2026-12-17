@@ -115,6 +115,8 @@ def set_windows_app_id(app_id: str) -> None:
 
 
 def set_window_icon(root, icon_ico, icon_png) -> None:
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        return  # The .app has a sharper icon of its own, which this would replace.
     # A missing icon must not stop the app from opening.
     try:
         if os.name == "nt":

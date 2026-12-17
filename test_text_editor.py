@@ -49,6 +49,16 @@ class EditorCommandTests(unittest.TestCase):
 
         self.assertEqual(command[0], str(program))
 
+    def test_mac_uses_xed_only_from_xcode(self):
+        # /usr/bin/xed is on every Mac, but fails without Xcode.
+        with patch.object(text_editor.sys, "platform", "darwin"), patch.object(
+            text_editor.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}"
+        ):
+            editors = text_editor._other_editors()
+
+        xed = [path for path, arguments in editors if arguments is text_editor._xed]
+        self.assertEqual(xed, [text_editor.XCODE_XED])
+
     def test_windows_runs_code_exe_not_the_cmd_on_path(self):
         launcher = self.program("VS Code", "bin", "code.cmd")
         with patch.object(text_editor.shutil, "which", return_value=str(launcher)):

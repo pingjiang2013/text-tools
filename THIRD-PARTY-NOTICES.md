@@ -37,6 +37,6 @@
 | [darkdetect](https://github.com/albertosottile/darkdetect) | BSD-3-Clause |
 | [packaging](https://github.com/pypa/packaging) | Apache-2.0 或 BSD-2-Clause |
 
-用 `build_exe.ps1` 生成的程序则包含这些库，以及 Python、Tcl/Tk 和 CustomTkinter 自带的 Roboto 字体。分发这种程序时，必须附上它们的许可证声明，遵守 LGPL 对 chardet 的要求，并按 GPL 的要求提供文本工具本身的源代码。
+用 `build_exe.ps1` 或 `build_app.sh` 生成的程序则包含这些库，以及 Python、Tcl/Tk 和 CustomTkinter 自带的 Roboto 字体。分发这种程序时，必须附上它们的许可证声明，遵守 LGPL 对 chardet 的要求，并按 GPL 的要求提供文本工具本身的源代码。
 
-Releases 页面的 `TextTools.exe` 就是这样的程序；同一页面的 `THIRD-PARTY-LICENSES.txt` 收录了其中各组件的许可证全文，并附有 chardet 的源代码。
+Releases 页面的 `TextTools.exe` 和 `TextTools.dmg` 就是这样的程序；同一页面的 `THIRD-PARTY-LICENSES.txt`（Windows 版）和 `THIRD-PARTY-LICENSES-macOS.txt`（Mac 版）收录了其中各组件的许可证全文，并附有 chardet 的源代码。

@@ -17,6 +17,8 @@ except ImportError:  # not Windows
 # Where installers record the full path of their program.
 APP_PATHS = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"
 
+XCODE_XED = "/Applications/Xcode.app/Contents/Developer/usr/bin/xed"
+
 
 def _colon_line(path: str, line: int) -> list:
     return [f"{path}:{line}"]
@@ -86,7 +88,8 @@ def _other_editors() -> list:
         ("/Applications/Sublime Text.app/Contents/SharedSupport/bin/subl", _colon_line),
     ]
     if sys.platform == "darwin":
-        editors.append((shutil.which("xed"), _xed))  # Xcode's
+        # Not /usr/bin/xed: every Mac has it, but it only works with Xcode.
+        editors.append((XCODE_XED, _xed))
     return editors
 
 

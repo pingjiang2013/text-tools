@@ -1,6 +1,6 @@
 # 文本工具
 
-在一个窗口里整理纯文本文件的工具集，主要用于 TXT 格式的中文小说和其他书籍。支持 Windows，离线运行，界面为中文。
+在一个窗口里整理纯文本文件的工具集，主要用于 TXT 格式的中文小说和其他书籍。支持 Windows 和 Mac，离线运行，界面为中文。
 
 ## 工具
 
@@ -25,11 +25,21 @@
 
 ## 下载
 
-在 [Releases 页面](https://github.com/pingjiang2013/text-tools/releases/latest)下载 `TextTools.exe`，双击即可运行，无需安装 Python（适用于 64 位 Windows）。程序没有数字签名，首次运行时 Windows 可能会弹出 SmartScreen 提示。
+在 [Releases 页面](https://github.com/pingjiang2013/text-tools/releases/latest)下载，无需安装 Python。
+
+### Windows
+
+下载 `TextTools.exe`，双击即可运行（适用于 64 位 Windows）。程序没有数字签名，首次运行时 Windows 可能会弹出 SmartScreen 提示。
+
+### Mac
+
+下载 `TextTools.dmg`，打开后把“文本工具”拖到“应用程序”文件夹（适用于搭载 Apple 芯片的 Mac，macOS 11 或更高版本）。
+
+程序没有经过 Apple 公证，首次打开时会被 macOS 拦截。请先双击打开一次并关闭提示，再到“系统设置”→“隐私与安全性”，在页面下方点按“仍要打开”，然后输入密码确认。以后就可以正常打开。
 
 ## 从源代码运行
 
-先安装 [uv](https://docs.astral.sh/uv/)，首次运行时它会自动下载 Python 和所需的库（这一步需要联网）。然后双击 `text_tools_gui.cmd`，或者运行：
+先安装 [uv](https://docs.astral.sh/uv/)，首次运行时它会自动下载 Python 和所需的库（这一步需要联网）。然后双击 `text_tools_gui.cmd`（Mac 上是 `text_tools_gui.command`），或者运行：
 
     uv run text_tools_gui.py
 
@@ -39,7 +49,7 @@
 
 `concat_videos.py` 是单独的命令行脚本，用于拼接一个文件夹中的视频，需要安装 [FFmpeg](https://ffmpeg.org/)。
 
-要自己生成 `.exe`，请在 Windows 上用 PowerShell 7 运行 `pwsh -File build_exe.ps1`。分发之前请先阅读[第三方声明](THIRD-PARTY-NOTICES.md)。
+要自己生成 `.exe`，请在 Windows 上用 PowerShell 7 运行 `pwsh -File build_exe.ps1`；要生成 Mac 版的 `.dmg`，请在 Mac 上运行 `./build_app.sh`。分发之前请先阅读[第三方声明](THIRD-PARTY-NOTICES.md)。
 
 ## 测试
 

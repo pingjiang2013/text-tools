@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import sys
 import re
 from typing import NamedTuple
 
@@ -341,9 +342,12 @@ class ToolPanel(ctk.CTkFrame):
             self.set_status(f"无法打开编辑器：{error}", WARNING)
             return
         if not opened:
-            self.set_status(
-                "没有找到能跳到指定行的编辑器，请安装 VS Code、Notepad++ 或 Sublime Text", WARNING
+            editors = (
+                "VS Code 或 Sublime Text"
+                if sys.platform == "darwin"
+                else "VS Code、Notepad++ 或 Sublime Text"
             )
+            self.set_status(f"没有找到能跳到指定行的编辑器，请安装 {editors}", WARNING)
 
     def output_row(self, parent, row: int) -> None:
         self.output_path = ctk.StringVar()
