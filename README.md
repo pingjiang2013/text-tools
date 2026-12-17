@@ -1,6 +1,6 @@
 # 文本工具
 
-在一个窗口里整理纯文本文件的工具集，主要用于 TXT 格式的中文小说和其他书籍。支持 Mac 和 Windows，离线运行，界面为中文。
+在一个窗口里整理纯文本文件的工具集，主要用于 TXT 格式的中文小说和其他书籍。支持 Windows，离线运行，界面为中文。
 
 ## 工具
 
@@ -23,9 +23,13 @@
 
 各工具都把结果保存为新文件，不修改原文件。只有“文本合并”例外：它还会把不是 UTF-8 的源文件改写为 UTF-8，改写前默认备份为 `.bak`，这项备份可以关闭。
 
-## 运行
+## 下载
 
-先安装 [uv](https://docs.astral.sh/uv/)，首次运行时它会自动下载 Python 和所需的库（这一步需要联网）。然后在 Mac 上双击 `text_tools_gui.command`，在 Windows 上双击 `text_tools_gui.cmd`，或者运行：
+在 [Releases 页面](https://github.com/pingjiang2013/text-tools/releases/latest)下载 `TextTools.exe`，双击即可运行，无需安装 Python（适用于 64 位 Windows）。程序没有数字签名，首次运行时 Windows 可能会弹出 SmartScreen 提示。
+
+## 从源代码运行
+
+先安装 [uv](https://docs.astral.sh/uv/)，首次运行时它会自动下载 Python 和所需的库（这一步需要联网）。然后双击 `text_tools_gui.cmd`，或者运行：
 
     uv run text_tools_gui.py
 
@@ -35,7 +39,7 @@
 
 `concat_videos.py` 是单独的命令行脚本，用于拼接一个文件夹中的视频，需要安装 [FFmpeg](https://ffmpeg.org/)。
 
-要生成 Windows 的 `.exe`，请在 Windows 上用 PowerShell 7 运行 `pwsh -File build_exe.ps1`。分发之前请先阅读[第三方声明](THIRD-PARTY-NOTICES.md)。
+要自己生成 `.exe`，请在 Windows 上用 PowerShell 7 运行 `pwsh -File build_exe.ps1`。分发之前请先阅读[第三方声明](THIRD-PARTY-NOTICES.md)。
 
 ## 测试
 
