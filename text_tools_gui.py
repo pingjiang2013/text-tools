@@ -72,6 +72,9 @@ from gui_panel import (
     check_input,
 )
 
+# Shown in the window. A release's tag is this with a v in front.
+VERSION = "1.1.0"
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 ICON_ICO = SCRIPT_DIR / "text_tools.ico"
 ICON_PNG = SCRIPT_DIR / "text_tools.png"
@@ -148,9 +151,15 @@ class App:
         sidebar.grid(row=0, column=0, sticky="nsew")
         sidebar.grid_propagate(False)
         sidebar.grid_columnconfigure(0, weight=1)
+        heading = ctk.CTkFrame(sidebar, fg_color="transparent")
+        heading.grid(row=0, column=0, sticky="ew", padx=18, pady=(18, 6))
         ctk.CTkLabel(
-            sidebar, text=WINDOW_TITLE, font=self.fonts.action, text_color=TEXT, anchor="w"
-        ).grid(row=0, column=0, sticky="ew", padx=18, pady=(18, 6))
+            heading, text=WINDOW_TITLE, font=self.fonts.action, text_color=TEXT, anchor="w"
+        ).pack(side="left")
+        self.version_label = ctk.CTkLabel(
+            heading, text=f"v{VERSION}", font=self.fonts.body, text_color=MUTED
+        )
+        self.version_label.pack(side="right")
         self.nav_buttons = {}
         row = 1
         for group, panels in GROUPS:

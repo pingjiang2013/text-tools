@@ -106,6 +106,12 @@ class ArgumentTests(unittest.TestCase):
                 main.assert_called_once_with(["--tool", module.TOOL, "书.txt"])
 
 
+class VersionTests(support.WindowTestCase):
+    def test_the_window_shows_the_version(self):
+        self.assertRegex(gui.VERSION, r"^\d+\.\d+\.\d+$")
+        self.assertEqual(self.app.version_label.cget("text"), f"v{gui.VERSION}")
+
+
 class OpenLineTests(support.WindowTestCase):
     """Double-clicking a row of a lower left pane opens the input file there."""
 
