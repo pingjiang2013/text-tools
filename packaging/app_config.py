@@ -24,6 +24,8 @@ app.toml keys (only name, title and main are required):
     collect_data   packages whose data files the app needs (PyInstaller --collect-data)
     collect_all    packages to take whole: code, data and libraries (--collect-all)
     hidden_imports modules PyInstaller can't find by itself
+    paths          folders outside the main script's to find imports in, such as
+                   "../standalone" (build-remote.sh copies them to the PC too)
     smoke_check    a Python file the built app runs during its smoke test, once its
                    window is up, to try what a plain start does not reach (a
                    failed assert or any error fails the build)
@@ -45,7 +47,7 @@ from pathlib import Path
 KNOWN = {
     "name", "title", "main", "bundle_id", "platforms", "python", "region",
     "icon_ico", "icon_png", "icon_icns", "data", "collect_data", "collect_all",
-    "hidden_imports", "smoke_check", "extra_args", "mac_args", "windows_args",
+    "hidden_imports", "paths", "smoke_check", "extra_args", "mac_args", "windows_args",
 }
 
 
@@ -96,6 +98,11 @@ def load(root: Path) -> dict:
         fail("platforms may only hold 'mac' and 'windows'")
 
     args: list[str] = []
+    paths = raw.get("paths", [])
+    for folder in paths:
+        if not re.fullmatch(r"[A-Za-z0-9._/-]+", folder) or not (root / folder).is_dir():
+            fail(f"paths: {folder} is not a folder (letters, digits, '.', '_', '-', '/')")
+        args += ["--paths", str((root / folder).resolve())]
     for data in files("data"):
         args += ["--add-data", f"{data}{os.pathsep}."]
     for package in raw.get("collect_data", []):
@@ -120,6 +127,7 @@ def load(root: Path) -> dict:
         "icon_png": file("icon_png"),
         "icon_icns": file("icon_icns"),
         "smoke_check": file("smoke_check"),
+        "paths": paths,
         "pyinstaller_args": args,
     }
 
