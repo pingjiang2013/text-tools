@@ -1,0 +1,10 @@
+# Settings for build_app.sh (Mac .dmg) and build_exe.ps1 (Windows .exe); the keys
+# are described in app_config.py.
+name = "TextTools"
+title = "文本工具"
+main = "src/text_tools_gui.py"
+bundle_id = "io.github.pingjiang2013.text-tools"
+icon_ico = "src/text_tools.ico"
+icon_icns = "packaging/text_tools.icns"
+data = ["src/text_tools.ico", "src/text_tools.png"]
+collect_data = ["customtkinter"]
