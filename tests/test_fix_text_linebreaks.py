@@ -753,6 +753,52 @@ class ProcessFileTests(unittest.TestCase):
                     ["夜深了。", f"她说{mark}“走吧。”", "他走了。"],
                 )
 
+    def test_colon_takes_the_double_quoted_line_after_it_in_every_mode(self):
+        indented = [
+            "　　夜深了。\n",
+            "　　她说：\n",
+            "　　“走吧。”\n",
+            "　　他走了。\n",
+        ]
+        widths = ["夜深了。\n", "她说：\n", "“走吧。”\n", "他走了。\n"]
+        for name, lines, simple in (
+            ("indents", indented, False),
+            ("widths", widths, False),
+            ("simple", indented, True),
+        ):
+            with self.subTest(name):
+                indent = "　　" if lines is indented or not simple else ""
+                self.assertEqual(
+                    fix_linebreaks(lines, simple=simple),
+                    [indent + "夜深了。", indent + "她说：“走吧。”", indent + "他走了。"],
+                )
+
+    def test_colon_takes_straight_and_fullwidth_double_quotes(self):
+        for colon in "：:":
+            for quote in '"＂':
+                with self.subTest(colon=colon, quote=quote):
+                    self.assertEqual(
+                        fix_linebreaks([
+                            "　　夜深了。\n",
+                            f"　　她说{colon}\n",
+                            f"　　{quote}走吧。{quote}\n",
+                            "　　他走了。\n",
+                        ]),
+                        [INDENT + "夜深了。", INDENT + f"她说{colon}{quote}走吧。{quote}", INDENT + "他走了。"],
+                    )
+
+    def test_colon_keeps_other_lines_and_blank_lines_apart(self):
+        for after in ("　　「走吧。」\n", "　　‘走吧。’\n", "　　走吧。\n"):
+            with self.subTest(after):
+                result = fix_linebreaks(
+                    ["　　夜深了。\n", "　　她说如下：\n", after, "　　他走了。\n"]
+                )
+                self.assertEqual(result[1], INDENT + "她说如下：")
+        self.assertEqual(
+            fix_linebreaks(["　　她说：\n", "\n", "　　“走吧。”\n"]),
+            [INDENT + "她说：", "", INDENT + "“走吧。”"],
+        )
+
     def test_simple_keeps_blank_lines_and_titles_apart(self):
         result = fix_linebreaks([
             "前面没有标点\n",

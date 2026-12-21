@@ -17,6 +17,8 @@ lines are reflowed into paragraphs using indentation,
 line width, and sentence-ending punctuation. Text that isn't hard-wrapped
 but was broken anywhere, with indents even on lines that go on a sentence,
 is joined by punctuation alone, as --simple does, with the unified indent.
+In every mode a line ending in a colon and the line after it, when that one
+opens with a double quote, become one line: 他说： / “走吧。” → 他说：“走吧。”.
 
 With --simple the titles are found the same way, but a body line is joined to
 the next one just when it ends with no punctuation mark, or with a comma,
@@ -74,6 +76,9 @@ OPEN_TO_CLOSE = {
     "‘": "’",
 }
 INDENT = "　　"
+# A line opening with one of these after a line ending in a colon is the
+# speech that colon introduces, so it is joined to that line.
+OPENING_DOUBLE_QUOTES = set("“＂\"")
 STRAIGHT_QUOTE = '"'
 # Fewer indented lines than this can't show that indents mark the paragraphs.
 MIN_INDENTED_PARAGRAPHS = 2
@@ -355,6 +360,26 @@ def join_unfinished_lines(lines):
     return paragraphs
 
 
+def join_speech_after_colons(paragraphs):
+    """Join each paragraph that opens with a double quote to one ending in a
+    colon just before it: 他说： / “走吧。” become 他说：“走吧。”.
+
+    Whatever reflow chose, a colon right before a quote introduces it.
+    """
+    joined = []
+    for paragraph in paragraphs:
+        text = content(paragraph).strip()
+        if (
+            joined
+            and content(joined[-1]).rstrip()[-1:] in LEAD_IN_PUNCTUATION
+            and text[:1] in OPENING_DOUBLE_QUOTES
+        ):
+            joined[-1] = joined[-1].rstrip() + text
+        else:
+            joined.append(paragraph)
+    return joined
+
+
 def chapters_left_in_body(lines):
     """(line number from 1, text) for each chapter number out of sequence.
 
@@ -379,7 +404,8 @@ def fix_linebreaks(lines, simple=False):
     of sequence stays on its own line; text after a title that belongs to the
     body is split off into the paragraph below it. simple joins body lines by
     their last character alone, as join_unfinished_lines does; so does the
-    default when breaks_by_punctuation finds the text broken anywhere.
+    default when breaks_by_punctuation finds the text broken anywhere. In
+    every mode a line ending in a colon takes a double-quoted line after it.
     """
     clean_lines = [strip_line_break(line) for line in lines]
     titles = classify(clean_lines)
@@ -428,7 +454,7 @@ def fix_linebreaks(lines, simple=False):
     out = []
     for piece in pieces:
         if isinstance(piece, list):
-            out.extend(reflow(piece))
+            out.extend(join_speech_after_colons(reflow(piece)))
         else:
             out.append(piece)
     return out
