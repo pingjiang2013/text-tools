@@ -33,7 +33,9 @@ false hits. A chapter number alone ("第一章") takes the name on the next line
 the text ends, or each line of the text is a paragraph of its own. An English
 number ("CHAPTER I") takes a name in title case ("The Period"), joined with a
 space. Numbers alone (01, 一 or [01]) are chapters only when the whole text says so:
-see bare_number_chapters. book-reader splits TXT books with a Dart port of this module (chapter_titles.dart):
+see bare_number_chapters. A number alone right after prose broken off
+mid-sentence ("打开" / "一" / "看") is a word of that sentence, not a heading.
+book-reader splits TXT books with a Dart port of this module (chapter_titles.dart):
 change the two together.
 """
 from __future__ import annotations
@@ -100,6 +102,8 @@ MAX_TITLE_NAME_GAP = 1
 # When each line of a text is a paragraph of its own, at least this share of
 # its lines, chapter headings aside, end a sentence.
 MIN_PARAGRAPH_LINE_SHARE = 0.5
+# A line holding any of these is prose, not a label such as 作者：张三.
+PROSE_MARKS = set("，。！？；,;")
 # A line holding any of these is a sentence, not a chapter name.
 TITLE_NAME_REJECT_CHARS = set("。，,！!？?；;、“”「」『』…")
 NUMERALS = "一二三四五六七八九十百千万\\d"
@@ -408,6 +412,25 @@ def ends_paragraph(line):
     return ends_sentence(line) or content(line).rstrip().endswith(".")
 
 
+def follows_cut_off_prose(lines, idx):
+    """Return whether a line sits inside prose broken off mid-sentence.
+
+    A number alone between such a line and the next, as in "打开" / "一" /
+    "看", is a word of that sentence: a heading never follows a sentence cut
+    off. A label such as 作者：张三 holds no prose marks, so a section number
+    after one stays; and so does a page number left between two pages, which
+    a blank line follows.
+    """
+    if idx == 0 or idx + 1 >= len(lines) or not lines[idx + 1].strip():
+        return False
+    previous = content(lines[idx - 1]).strip()
+    return (
+        bool(previous)
+        and not ends_paragraph(previous)
+        and any(char in PROSE_MARKS for char in previous)
+    )
+
+
 def lines_are_paragraphs(lines, wrap_width):
     """Return whether each line of the text is a paragraph of its own.
 
@@ -661,6 +684,14 @@ def classify(lines):
         ):
             prev_was_title = False
             continue  # "6 月的H 市已经开始…" cut by hard wrapping.
+        if (
+            line_kind is not None
+            and line_kind.kind == BARE_NUMBER
+            and not bare_chapter
+            and follows_cut_off_prose(lines, idx)
+        ):
+            prev_was_title = False
+            continue  # The 一 of "打开" / "一" / "看".
         if line_kind is not None:
             last = idx
             title = line_kind.title

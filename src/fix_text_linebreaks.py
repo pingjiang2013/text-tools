@@ -14,7 +14,9 @@ standing alone keeps its whole title, even a long or questioning one.  A
 chapter number that breaks the sequence, such as "第九章" between 第三章 and
 第四章, is a mention in the body and is reflowed with it.  Consecutive body
 lines are reflowed into paragraphs using indentation,
-line width, and sentence-ending punctuation.
+line width, and sentence-ending punctuation. Text that isn't hard-wrapped
+but was broken anywhere, with indents even on lines that go on a sentence,
+is joined by punctuation alone, as --simple does, with the unified indent.
 
 With --simple the titles are found the same way, but a body line is joined to
 the next one just when it ends with no punctuation mark, or with a comma,
@@ -52,6 +54,7 @@ from title_classifier import (
     display_width,
     ends_sentence,
     full_line_threshold,
+    detect_wrap_width,
     has_leading_indent,
     most_common_width,
 )
@@ -76,6 +79,10 @@ STRAIGHT_QUOTE = '"'
 MIN_INDENTED_PARAGRAPHS = 2
 # Fewer indented continuation lines than this could be chance, not indented wrapping.
 MIN_INDENTED_CONTINUATIONS = 3
+# Text that isn't hard-wrapped joins by punctuation alone when at least this
+# share of its body lines end unfinished: few are in text broken only at
+# paragraph ends, as poems and 未完待续 are.
+MIN_BROKEN_LINE_SHARE = 0.1
 # An opening quote left unclosed can't hold a paragraph open for longer than this.
 MAX_OPEN_DELIMITER_LINES = 40
 
@@ -274,6 +281,53 @@ def reflow_body_block(lines):
     return reflow_width_block(lines)
 
 
+def breaks_by_punctuation(blocks):
+    """Return whether the body blocks were broken anywhere, indents and all.
+
+    They were when the text isn't hard-wrapped, the lines left unfinished
+    are many, and most of the lines after them are indented anyway, as in
+    "翻了个身" / "　　不理他". Neither indents nor widths then show where a
+    paragraph ends; only the punctuation at the end of each line does. The
+    whole text decides, since a block between two titles may be a few lines.
+    """
+    body = [line for block in blocks for line in block]
+    if not body or detect_wrap_width(body) is not None:
+        return False
+    unfinished = 0
+    indented = 0
+    unindented = 0
+    for block in blocks:
+        for previous, line in zip(block, block[1:]):
+            if ends_with_final_punctuation(previous):
+                continue
+            unfinished += 1
+            if is_indented_speech_after_lead_in(line, previous):
+                continue  # 他说： / 　　“…” says nothing about breaking.
+            if has_leading_indent(line):
+                indented += 1
+            else:
+                unindented += 1
+    return (
+        unfinished >= MIN_BROKEN_LINE_SHARE * len(body)
+        and indented >= MIN_INDENTED_CONTINUATIONS
+        and indented > unindented
+    )
+
+
+def reflow_by_punctuation(lines):
+    """Join each line without final punctuation to the next, with the paragraph indent."""
+    paragraphs = []
+    current = []
+    for line in lines:
+        current.append(line)
+        if ends_with_final_punctuation(line):
+            paragraphs.append(make_paragraph(current))
+            current = []
+    if current:
+        paragraphs.append(make_paragraph(current))
+    return paragraphs
+
+
 def ends_with_final_punctuation(line):
     """Return whether a line ends with punctuation other than ，、；： and the like."""
     last = content(line).rstrip()[-1:]
@@ -324,27 +378,27 @@ def fix_linebreaks(lines, simple=False):
     title_classifier decides the titles. Every kind but a chapter number out
     of sequence stays on its own line; text after a title that belongs to the
     body is split off into the paragraph below it. simple joins body lines by
-    their last character alone, as join_unfinished_lines does.
+    their last character alone, as join_unfinished_lines does; so does the
+    default when breaks_by_punctuation finds the text broken anywhere.
     """
-    reflow = join_unfinished_lines if simple else reflow_body_block
     clean_lines = [strip_line_break(line) for line in lines]
     titles = classify(clean_lines)
-    out = []
+    pieces = []  # Output lines, and lists for the body blocks between them.
     body_block = []
     skip_until = -1
 
-    def flush_body_block():
+    def end_body_block():
         nonlocal body_block
         if body_block:
-            out.extend(reflow(body_block))
+            pieces.append(body_block)
             body_block = []
 
     for idx, line in enumerate(clean_lines):
         if idx <= skip_until:
             continue  # Already joined to the chapter number above it.
         if content(line) == "":
-            flush_body_block()
-            out.append("")
+            end_body_block()
+            pieces.append("")
             continue
 
         title = titles[idx]
@@ -352,18 +406,31 @@ def fix_linebreaks(lines, simple=False):
             body_block.append(line)
             continue
 
-        flush_body_block()
+        end_body_block()
         if title.kind == STRUCTURAL:
-            out.append(line.rstrip())
+            pieces.append(line.rstrip())
             continue
         leading = line[: len(line) - len(line.lstrip(LEADING_WS))]
-        out.append(leading + title.text)
+        pieces.append(leading + title.text)
         skip_until = title.last
         if title.body:
             body_block.append(title.body)
 
-    flush_body_block()
+    end_body_block()
 
+    blocks = [piece for piece in pieces if isinstance(piece, list)]
+    if simple:
+        reflow = join_unfinished_lines
+    elif breaks_by_punctuation(blocks):
+        reflow = reflow_by_punctuation
+    else:
+        reflow = reflow_body_block
+    out = []
+    for piece in pieces:
+        if isinstance(piece, list):
+            out.extend(reflow(piece))
+        else:
+            out.append(piece)
     return out
 
 

@@ -167,6 +167,24 @@ class ClassifyTests(unittest.TestCase):
 
         self.assertEqual(classify(lines), [None] * 5)
 
+    def test_a_number_alone_after_a_sentence_cut_off_is_body(self):
+        # "打开一看" broken around its 一: a heading never follows a cut-off sentence.
+        for before in ("　　她从抽屉里取出那只盒子，打开", "　　她想了想，", "He paused, then"):
+            with self.subTest(before=before):
+                lines = [before, "一", "　　看，里面什么也没有。", "　　她又把盒子放了回去。"]
+                self.assertNotIn("一", kinds(lines))
+
+    def test_a_number_alone_after_a_finished_line_or_a_label_stays(self):
+        for before in ("　　她把盒子放了回去。", "作者：张三", ""):
+            with self.subTest(before=before):
+                lines = [before, "一", "　　看，里面什么也没有。", "　　她又把盒子放了回去。"]
+                self.assertEqual(kinds(lines)["一"], BARE_NUMBER)
+
+    def test_a_page_number_between_two_pages_stays_a_number(self):
+        # Left by a PDF: the page ends mid-sentence, then its number and a blank.
+        lines = ["　　他避开同事，奔向茶水间。他把烟", "5", "", "掏出来，又放了回去。"]
+        self.assertEqual(kinds(lines)["5"], BARE_NUMBER)
+
     def test_a_numbered_line_not_cut_by_wrapping_stays_a_title(self):
         full = "此旅游的游客越来越多，难得今天李叔还能和我们一起悠闲地坐在餐厅吃晚"
         wrapped = "    6 月的H 市已经开始热起来了，沿海城市特有的闷热已经初见端倪，随着到"

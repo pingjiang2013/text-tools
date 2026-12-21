@@ -795,5 +795,74 @@ class ProcessFileTests(unittest.TestCase):
                     process_file(self.path, output)
 
 
+    # A chapter broken anywhere, as 30da.txt was: every line indented, even the
+    # ones that go on a sentence, a word alone on a line ("见", "一"), and no
+    # wrap width.
+    BROKEN_ANYWHERE = [
+        "第三十章\n",
+        "　　天还没亮，她就醒了。\n",
+        "　　她轻轻坐起来，看了看窗外，又躺了回去。\n",
+        "　　风吹着窗帘，一下一下地拍着窗框。\n",
+        "　　见\n",
+        "　　他也起来了，她赶紧闭上眼睛。\n",
+        "\n",
+        "　　他无奈地摇摇头，帮她把被子往上拉了拉，在她额头上轻轻亲了一下，她嗯了一声，翻了个身\n",
+        "　　又睡着了。门外传来脚步声，她静静地听着院子里\n",
+        "　　的动静，直到一切都安静下来。\n",
+        "　　她跑进卫生间，找出藏好的盒子，打开\n",
+        "一\n",
+        "　　看，那个小东西还在不紧不慢地闪着绿光。\n",
+        "　　她走到镜子前，看了又看，深吸一口气\n",
+        "　　，好像下了很大的决心。\n",
+    ]
+    BROKEN_ANYWHERE_FIXED = [
+        "第三十章",
+        INDENT + "天还没亮，她就醒了。",
+        INDENT + "她轻轻坐起来，看了看窗外，又躺了回去。",
+        INDENT + "风吹着窗帘，一下一下地拍着窗框。",
+        INDENT + "见他也起来了，她赶紧闭上眼睛。",
+        "",
+        INDENT
+        + "他无奈地摇摇头，帮她把被子往上拉了拉，在她额头上轻轻亲了一下，她嗯了一声，翻了个身"
+        + "又睡着了。门外传来脚步声，她静静地听着院子里的动静，直到一切都安静下来。",
+        INDENT + "她跑进卫生间，找出藏好的盒子，打开一看，那个小东西还在不紧不慢地闪着绿光。",
+        INDENT + "她走到镜子前，看了又看，深吸一口气，好像下了很大的决心。",
+    ]
+
+    def test_text_broken_anywhere_joins_by_punctuation(self):
+        result = fix_linebreaks(self.BROKEN_ANYWHERE)
+
+        self.assertEqual(result, self.BROKEN_ANYWHERE_FIXED)
+
+    def test_simple_mode_rejoins_text_broken_anywhere_too(self):
+        result = fix_linebreaks(self.BROKEN_ANYWHERE, simple=True)
+
+        self.assertIn(
+            "　　她跑进卫生间，找出藏好的盒子，打开一看，那个小东西还在不紧不慢地闪着绿光。",
+            result,
+        )
+        self.assertIn("　　见他也起来了，她赶紧闭上眼睛。", result)
+
+    def test_a_word_alone_without_an_indent_gets_the_paragraph_indent(self):
+        lines = [line for line in self.BROKEN_ANYWHERE if line != "　　见\n"]
+        lines.insert(4, "她\n")
+        lines[5] = "　　看见他也起来了，赶紧闭上眼睛。\n"
+
+        result = fix_linebreaks(lines)
+
+        self.assertIn(INDENT + "她看见他也起来了，赶紧闭上眼睛。", result)
+
+    def test_few_unfinished_lines_keep_indented_paragraphs_apart(self):
+        # One paragraph per line, indented, and two that end without
+        # punctuation (a line of verse, a sign-off): far too few to say the
+        # text was broken anywhere, so indents still mark the paragraphs.
+        lines = [f"　　第{n}段写完了，她放下笔。\n" for n in range(1, 16)]
+        lines[3] = "　　床前明月光\n"
+        lines[9] = "　　未完待续\n"
+
+        result = fix_linebreaks(lines)
+
+        self.assertEqual(result, [INDENT + line.strip() for line in lines])
+
 if __name__ == "__main__":
     unittest.main()
