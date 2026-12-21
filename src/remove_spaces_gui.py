@@ -10,8 +10,9 @@
 """The 删除半角空格 tool of the 文本工具 window.
 
 Run with ``uv run remove_spaces_gui.py`` to open the window at this tool.
-Reading a file lists the title lines, which stay as they are, and shows the
-text with the half-width spaces (U+0020) gone from the body, except those
+Reading a file lists each line that would change, as it is now, and beside it
+the same lines as they would be, each list followed by the title lines, which
+stay as they are. The half-width spaces (U+0020) go from the body, except those
 between English words or numbers, as in "Hello, world" or "iPhone 15". A body line indented with half-width spaces,
 however many, starts with two full-width spaces instead. Titles come from
 title_classifier, as in 换行修复; when body text follows a title on its line,
@@ -28,7 +29,7 @@ import unicodedata
 from typing import NamedTuple
 
 import gui_panel
-from gui_panel import ToolPanel, clip_lines, encoding_label, titles_text
+from gui_panel import ToolPanel, clip_line, clip_rows, encoding_label, titles_text
 from text_io import split_lines, suffixed_path, write_lines
 from text_title_helpers import LEADING_WS
 from title_classifier import OUT_OF_SEQUENCE, classify
@@ -41,6 +42,9 @@ INDENT = "　　"
 
 class SpacesResult(NamedTuple):
     lines: list  # The new lines, each with its own line ending.
+    # (line number from 1, line as it was, line as it will be) for each line
+    # that changes.
+    changes: list
     titles: list  # (line number from 1, line as it was) for each title line.
     count: int  # Half-width spaces removed, apart from those in indents.
     indents: int  # Body lines whose half-width indent became INDENT.
@@ -116,6 +120,7 @@ def remove_spaces(text: str) -> SpacesResult:
             kept[title.first] = body_start(lines[title.first], title.body)
 
     new_lines = []
+    changes = []
     count = indents = 0
     for index, line in enumerate(lines):
         start = kept.get(index, 0)
@@ -126,7 +131,9 @@ def remove_spaces(text: str) -> SpacesResult:
         new = line[:start] + strip_spaces(line[start:])
         count += len(line) - len(new)
         new_lines.append(new)
-    return SpacesResult(new_lines, titles, count, indents, out_of_sequence)
+        if new != lines[index]:
+            changes.append((index + 1, lines[index], new))
+    return SpacesResult(new_lines, changes, titles, count, indents, out_of_sequence)
 
 
 def default_output_path(input_path: str) -> str:
@@ -155,6 +162,27 @@ def preview_summary(
     return summary
 
 
+def changes_text(result: SpacesResult, after: bool = False) -> str:
+    """Each line to change as "line number, text", before the change or, with
+    after, after it; then the title lines and the chapter numbers out of
+    sequence, both left as they are.
+
+    The two panes show the same rows in the same order, so each row of 处理后
+    is the row of the left pane once processed. A line keeps its indent, since
+    the indent may be what changes.
+    """
+    text = clip_rows(
+        [
+            f"{number}\t{clip_line(new if after else old)}"
+            for number, old, new in result.changes
+        ]
+    )
+    titles = titles_text(result.titles, result.out_of_sequence)
+    if titles:
+        text += "\n\n标题（保持不变）：\n" + titles
+    return text.lstrip("\n")
+
+
 def saved_changes(result: SpacesResult) -> str:
     parts = []
     if result.indents:
@@ -178,12 +206,12 @@ class Panel(ToolPanel):
         form.grid_rowconfigure(1, minsize=8)
 
         results = self.results_card(1)
-        results.grid_columnconfigure(0, weight=2, uniform="panes")
-        results.grid_columnconfigure(1, weight=3, uniform="panes")
+        results.grid_columnconfigure((0, 1), weight=1, uniform="panes")
         results.grid_rowconfigure(2, weight=1)
-        self.titles_box = gui_panel.pane(results, self.fonts, "标题行（行号和原内容）", 0)
-        self.open_lines_from(self.titles_box, gui_panel.line_of_listed)
-        self.result_box = gui_panel.pane(results, self.fonts, "处理后", 1)
+        self.changes_box = gui_panel.pane(results, self.fonts, "将修改的行（行号和原内容）", 0)
+        self.open_lines_from(self.changes_box, gui_panel.line_of_listed)
+        self.result_box = gui_panel.pane(results, self.fonts, "处理后（行号和新内容）", 1)
+        self.open_lines_from(self.result_box, gui_panel.line_of_listed)
 
         actions = self.actions_row(2)
         self.main_button = gui_panel.primary_button(actions, self.fonts, "保存", self.save)
@@ -203,8 +231,8 @@ class Panel(ToolPanel):
 
     def _show_preview(self, result: SpacesResult) -> None:
         self.result = result
-        gui_panel.set_text(self.titles_box, titles_text(result.titles, result.out_of_sequence))
-        gui_panel.set_text(self.result_box, clip_lines(result.lines))
+        gui_panel.set_text(self.changes_box, changes_text(result))
+        gui_panel.set_text(self.result_box, changes_text(result, after=True))
         self.show_summary(
             preview_summary(
                 self.document.encoding,
@@ -237,7 +265,7 @@ class Panel(ToolPanel):
 
     def clear(self) -> None:
         self.result = None
-        gui_panel.set_text(self.titles_box, "")
+        gui_panel.set_text(self.changes_box, "")
         gui_panel.set_text(self.result_box, "")
         self.update_action()
 

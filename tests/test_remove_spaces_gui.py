@@ -86,6 +86,26 @@ class TextTests(unittest.TestCase):
         self.assertEqual(result.out_of_sequence, [(3, "第九章 误\n")])
         self.assertEqual([number for number, _ in result.titles], [1, 5])
 
+    def test_changes_pair_each_changed_line_with_its_result(self):
+        result = gui.remove_spaces(
+            "第一章 初见 她推开门， 屋里 没有人。\n　　无需修改。\n  夜 深了。\n第二章 再会\n"
+        )
+
+        self.assertEqual(
+            [(number, new) for number, _, new in result.changes],
+            [(1, "第一章 初见 她推开门，屋里没有人。\n"), (3, "　　夜深了。\n")],
+        )
+        self.assertEqual(
+            gui.changes_text(result),
+            "1\t第一章 初见 她推开门， 屋里 没有人。\n3\t  夜 深了。\n\n"
+            "标题（保持不变）：\n1\t第一章 初见 她推开门， 屋里 没有人。\n4\t第二章 再会",
+        )
+        self.assertEqual(
+            gui.changes_text(result, after=True),
+            "1\t第一章 初见 她推开门，屋里没有人。\n3\t　　夜深了。\n\n"
+            "标题（保持不变）：\n1\t第一章 初见 她推开门， 屋里 没有人。\n4\t第二章 再会",
+        )
+
     def test_summary(self):
         self.assertEqual(
             gui.preview_summary("utf-8-sig", 3, 0, 0), "编码 UTF-8，共 3 行，正文没有要删除的半角空格"
@@ -106,8 +126,12 @@ class WindowFlowTests(support.WindowTestCase):
         output = os.path.join(self.directory, "书_nospace.txt")
         self.load(path)
 
-        self.assertEqual(self.box(self.panel.titles_box), "1\t第一章 初见")
-        self.assertEqual(self.box(self.panel.result_box), "第一章 初见\n　　她来了。")
+        self.assertEqual(
+            self.box(self.panel.changes_box), "2\t  她 来了。\n\n标题（保持不变）：\n1\t第一章 初见"
+        )
+        self.assertEqual(
+            self.box(self.panel.result_box), "2\t　　她来了。\n\n标题（保持不变）：\n1\t第一章 初见"
+        )
         self.assertEqual(self.action(), ("normal", "删除空格并保存"))
         self.assertFalse(os.path.exists(output))
 
