@@ -5,7 +5,7 @@
     python tests/run_tests.py                 # 交互选择一个或多个测试文件
     python tests/run_tests.py --list          # 列出测试文件和测试数量
     python tests/run_tests.py --all -v        # 运行全部测试并显示详细名称
-    python tests/run_tests.py test_merge_texts.py test_fix_quotes.py
+    python tests/run_tests.py test_merge_texts.py test_normalize_quotes.py
 
 安装全部测试依赖后运行：
     uv run --no-project --with-requirements tests/requirements-test.txt python tests/run_tests.py --all

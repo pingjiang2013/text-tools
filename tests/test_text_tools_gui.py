@@ -34,9 +34,9 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual(
             gui.TOOL_KEYS,
             [
+                "quotes",
                 "linebreaks",
                 "linebreaks-simple",
-                "quotes",
                 "remove-lines",
                 "remove-blank",
                 "remove-spaces",
@@ -70,12 +70,12 @@ class ArgumentTests(unittest.TestCase):
     def test_each_tool_script_opens_the_window_at_its_tool(self):
         import chapter_numbers_gui
         import convert_encoding_gui
-        import fix_quotes_gui
         import fix_text_linebreaks_gui
         import fullwidth_to_halfwidth_gui
         import join_text_lines_gui
         import merge_texts_gui
         import normalize_body_indent_gui
+        import normalize_quotes_gui
         import remove_blank_lines_gui
         import remove_lines_by_content_gui
         import remove_spaces_gui
@@ -84,9 +84,9 @@ class ArgumentTests(unittest.TestCase):
         import title_spacing_gui
 
         for module in (
+            normalize_quotes_gui,
             fix_text_linebreaks_gui,
             join_text_lines_gui,
-            fix_quotes_gui,
             remove_lines_by_content_gui,
             remove_blank_lines_gui,
             remove_spaces_gui,
@@ -364,7 +364,7 @@ class SharedFileTests(support.WindowTestCase):
 
         self.assertEqual(self.app.active, "quotes")
         self.assertEqual(self.app.input_path.get(), os.path.join(folder, "merged.txt"))
-        self.assertIn("将修复 2 处引号", self.status(self.panels["quotes"]))
+        self.assertIn("将移回 2 处引号", self.status(self.panels["quotes"]))
 
     def test_tools_cannot_be_switched_while_working(self):
         release = threading.Event()

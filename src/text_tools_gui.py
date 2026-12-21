@@ -34,13 +34,13 @@ import customtkinter as ctk
 
 import chapter_numbers_gui
 import convert_encoding_gui
-import fix_quotes_gui
 import fix_text_linebreaks_gui
 import fullwidth_to_halfwidth_gui
 import gui_panel
 import join_text_lines_gui
 import merge_texts_gui
 import normalize_body_indent_gui
+import normalize_quotes_gui
 import remove_blank_lines_gui
 import remove_lines_by_content_gui
 import remove_spaces_gui
@@ -92,9 +92,9 @@ GROUPS = (
     (
         "单个文件",
         (
+            normalize_quotes_gui.Panel,
             fix_text_linebreaks_gui.Panel,
             join_text_lines_gui.Panel,
-            fix_quotes_gui.Panel,
             remove_lines_by_content_gui.Panel,
             remove_blank_lines_gui.Panel,
             remove_spaces_gui.Panel,
@@ -111,7 +111,7 @@ GROUPS = (
 )
 PANELS = [panel for _, panels in GROUPS for panel in panels]
 TOOL_KEYS = [panel.key for panel in PANELS]
-DEFAULT_TOOL = TOOL_KEYS[0]
+DEFAULT_TOOL = fix_text_linebreaks_gui.TOOL  # Not the first panel: most files start here.
 
 
 class App:
