@@ -47,6 +47,7 @@ class ArgumentTests(unittest.TestCase):
                 "replace-han",
                 "fullwidth",
                 "convert-encoding",
+                "split-chapters",
                 "merge",
             ],
         )
@@ -80,6 +81,7 @@ class ArgumentTests(unittest.TestCase):
         import remove_lines_by_content_gui
         import remove_spaces_gui
         import replace_chinese_chars_gui
+        import split_chapters_gui
         import title_indent_gui
         import title_spacing_gui
 
@@ -97,6 +99,7 @@ class ArgumentTests(unittest.TestCase):
             replace_chinese_chars_gui,
             fullwidth_to_halfwidth_gui,
             convert_encoding_gui,
+            split_chapters_gui,
             merge_texts_gui,
         ):
             with self.subTest(module.__name__), patch.object(
@@ -127,7 +130,7 @@ class OpenLineTests(support.WindowTestCase):
         self.addCleanup(patcher.stop)
 
     def left_box(self, panel):
-        for name in ("original_box", "titles_box", "preview_box"):
+        for name in ("original_box", "titles_box", "preview_box", "files_box"):
             if hasattr(panel, name):
                 return getattr(panel, name)
         return panel.changes_box
@@ -247,6 +250,7 @@ class SharedFileTests(support.WindowTestCase):
                 "replace-han",
                 "fullwidth",
                 "convert-encoding",
+                "split-chapters",
                 "quotes",
                 "linebreaks-simple",
                 "linebreaks",

@@ -45,6 +45,7 @@ import remove_blank_lines_gui
 import remove_lines_by_content_gui
 import remove_spaces_gui
 import replace_chinese_chars_gui
+import split_chapters_gui
 import title_indent_gui
 import title_spacing_gui
 from gui_common import (
@@ -105,6 +106,7 @@ GROUPS = (
             replace_chinese_chars_gui.Panel,
             fullwidth_to_halfwidth_gui.Panel,
             convert_encoding_gui.Panel,
+            split_chapters_gui.Panel,
         ),
     ),
     ("多个文件", (merge_texts_gui.Panel,)),
@@ -395,6 +397,13 @@ class App:
     def confirm_overwrite(self, path: str) -> bool:
         return messagebox.askyesno(
             "文件已存在", f"要覆盖 {os.path.basename(path)} 吗？", parent=self.root
+        )
+
+    def confirm_overwrite_files(self, folder: str, count: int) -> bool:
+        return messagebox.askyesno(
+            "文件已存在",
+            f"{os.path.basename(folder)} 里已有 {count} 个同名文件，要覆盖吗？",
+            parent=self.root,
         )
 
 
