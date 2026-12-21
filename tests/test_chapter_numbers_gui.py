@@ -24,7 +24,12 @@ class WindowFlowTests(support.WindowTestCase):
 
         self.assertEqual(
             self.box(self.panel.changes_box),
-            "1\t第1章 风起 → 第一章 风起\n3\t（二）云涌 → 第二章 云涌\n\n"
+            "1\t第1章 风起\n3\t（二）云涌\n\n"
+            "接不上章节顺序、保持不变的编号行：\n5\t一、山",
+        )
+        self.assertEqual(
+            self.box(self.panel.result_box),
+            "1\t第一章 风起\n3\t第二章 云涌\n\n"
             "接不上章节顺序、保持不变的编号行：\n5\t一、山",
         )
         self.assertEqual(

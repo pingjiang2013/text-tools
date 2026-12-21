@@ -10,10 +10,10 @@
 """The 统一章节号 tool of the 文本工具 window, for chapter_numbers.py.
 
 Run with ``uv run chapter_numbers_gui.py`` to open the window at this tool.
-Reading a file lists each chapter heading whose number would change to the
-第十二章 form, then the numbered lines left as they are because they don't fit
-the chapters' sequence, and shows the resulting text. Only the number part of a
-heading changes. The text is written as UTF-8, other lines unchanged. Nothing
+Reading a file lists each chapter heading whose number would change, as it
+is now, and beside it the same headings in the 第十二章 form, each list
+followed by the numbered lines left as they are because they don't fit the
+chapters' sequence. Only the number part of a heading changes. The text is written as UTF-8, other lines unchanged. Nothing
 is written until Save is pressed, an existing output file needs confirming, and
 the input file is never modified.
 """
@@ -24,7 +24,7 @@ import sys
 
 import chapter_numbers as core
 import gui_panel
-from gui_panel import ToolPanel, clip_line, clip_lines, clip_rows, encoding_label
+from gui_panel import ToolPanel, clip_line, clip_rows, encoding_label
 from text_io import split_lines, write_lines
 
 TOOL = "chapter-numbers"
@@ -43,11 +43,16 @@ def preview_summary(encoding: str, result: core.NumbersResult) -> str:
     return summary
 
 
-def changes_text(result: core.NumbersResult) -> str:
-    """Each change as "line number, old → new", then the numbered lines left."""
+def changes_text(result: core.NumbersResult, after: bool = False) -> str:
+    """Each heading to change as "line number, text", before the change or,
+    with after, after it; then the numbered lines left as they are.
+
+    The two panes show the same rows in the same order, so each row of 统一后
+    is the row of the left pane once unified.
+    """
     text = clip_rows(
         [
-            f"{number}\t{clip_line(old).strip()} → {clip_line(new).strip()}"
+            f"{number}\t{clip_line(new if after else old).strip()}"
             for number, old, new in result.changes
         ]
     )
@@ -74,9 +79,10 @@ class Panel(ToolPanel):
         results = self.results_card(1)
         results.grid_columnconfigure((0, 1), weight=1, uniform="panes")
         results.grid_rowconfigure(2, weight=1)
-        self.changes_box = gui_panel.pane(results, self.fonts, "将修改的标题（行号和内容）", 0)
+        self.changes_box = gui_panel.pane(results, self.fonts, "将修改的标题（行号和原内容）", 0)
         self.open_lines_from(self.changes_box, gui_panel.line_of_listed)
-        self.result_box = gui_panel.pane(results, self.fonts, "统一后", 1)
+        self.result_box = gui_panel.pane(results, self.fonts, "统一后（行号和新内容）", 1)
+        self.open_lines_from(self.result_box, gui_panel.line_of_listed)
 
         actions = self.actions_row(2)
         self.main_button = gui_panel.primary_button(actions, self.fonts, "保存", self.save)
@@ -99,7 +105,7 @@ class Panel(ToolPanel):
     def _show_preview(self, result: core.NumbersResult) -> None:
         self.result = result
         gui_panel.set_text(self.changes_box, changes_text(result))
-        gui_panel.set_text(self.result_box, clip_lines(result.lines))
+        gui_panel.set_text(self.result_box, changes_text(result, after=True))
         self.show_summary(preview_summary(self.document.encoding, result))
         self.update_action()
 
