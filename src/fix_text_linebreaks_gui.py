@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import io
 import sys
+from typing import NamedTuple
 
 import fix_text_linebreaks as core
 import gui_panel
@@ -50,13 +51,23 @@ def preview_summary(
     return summary
 
 
-def repair(text: str, simple: bool = False) -> tuple:
-    """Return (lines, repaired lines, chapter numbers left in the body) as
-    fix_text_linebreaks.process_file makes and reports them."""
+class Repair(NamedTuple):
+    lines: list
+    fixed: list
+    left_in_body: list  # (line number from 1, text) for each chapter number.
+    changes: list  # The core.LineGroups that differ from their input lines.
+
+
+def repair(text: str, simple: bool = False) -> Repair:
+    """Repair text as fix_text_linebreaks.process_file does."""
     # read_text's StringIO translates line endings the same way.
     lines = io.StringIO(text, newline=None).readlines()
     with quietly():
-        return lines, core.fix_linebreaks(lines, simple), core.chapters_left_in_body(lines)
+        groups = core.fix_line_groups(lines, simple)
+        fixed = [line for group in groups for line in group.output]
+        return Repair(
+            lines, fixed, core.chapters_left_in_body(lines), core.changed_groups(lines, groups)
+        )
 
 
 class Panel(ToolPanel):
@@ -64,6 +75,7 @@ class Panel(ToolPanel):
     title = "换行修复"
     description = "把被硬换行拆开的段落接起来，章节标题保持独立"
     simple = False  # Which of fix_text_linebreaks' two ways to join body lines.
+    pane_titles = ("原文", "修复后")
 
     def build(self) -> None:
         self.fixed = None
@@ -76,13 +88,24 @@ class Panel(ToolPanel):
         results = self.results_card(1)
         results.grid_columnconfigure((0, 1), weight=1, uniform="panes")
         results.grid_rowconfigure(2, weight=1)
-        self.original_box = gui_panel.pane(results, self.fonts, "原文", 0)
-        self.open_lines_from(self.original_box, gui_panel.line_of_original)
-        self.fixed_box = gui_panel.pane(results, self.fonts, "修复后", 1)
+        self.original_box = gui_panel.pane(results, self.fonts, self.pane_titles[0], 0)
+        self.fixed_box = gui_panel.pane(results, self.fonts, self.pane_titles[1], 1)
+        self.open_lines_from_panes()
 
         actions = self.actions_row(2)
         self.main_button = gui_panel.primary_button(actions, self.fonts, "保存", self.save)
         self.main_button.pack(side="left")
+
+    def open_lines_from_panes(self) -> None:
+        self.open_lines_from(self.original_box, gui_panel.line_of_original)
+
+    def pane_texts(self, result: Repair) -> tuple:
+        return clip_lines(result.lines), clip_lines(result.fixed)
+
+    def summary(self, result: Repair) -> str:
+        return preview_summary(
+            self.document.encoding, len(result.lines), len(result.fixed), result.left_in_body
+        )
 
     def busy_widgets(self) -> list:
         return [self.output_entry, self.output_button]
@@ -96,14 +119,12 @@ class Panel(ToolPanel):
             lambda: repair(document.text, self.simple), "正在修复换行…", self._show_preview
         )
 
-    def _show_preview(self, result) -> None:
-        lines, fixed, left_in_body = result
-        self.fixed = fixed
-        gui_panel.set_text(self.original_box, clip_lines(lines))
-        gui_panel.set_text(self.fixed_box, clip_lines(fixed))
-        self.show_summary(
-            preview_summary(self.document.encoding, len(lines), len(fixed), left_in_body)
-        )
+    def _show_preview(self, result: Repair) -> None:
+        self.fixed = result.fixed
+        original, fixed = self.pane_texts(result)
+        gui_panel.set_text(self.original_box, original)
+        gui_panel.set_text(self.fixed_box, fixed)
+        self.show_summary(self.summary(result))
         self.update_action()
 
     def save(self) -> None:

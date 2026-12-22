@@ -8,8 +8,10 @@ from unittest.mock import patch
 
 from fix_text_linebreaks import (
     INDENT,
+    changed_groups,
     default_output_path,
     display_width,
+    fix_line_groups,
     fix_linebreaks,
     main,
     parse_args,
@@ -815,6 +817,20 @@ class ProcessFileTests(unittest.TestCase):
         self.assertEqual(
             result,
             ["前面没有标点", "", "第一章　初见", "", "　　她推开门", "第二章　再会", "他来了。"],
+        )
+
+    def test_line_groups_cover_every_line_and_name_what_changed(self):
+        lines = [
+            "第一章", "初见", "　　夜深了。", "　　她推开门，", "\xa0", "走了。", "", "　　完。  ",
+        ]
+        for simple in (False, True):
+            with self.subTest(simple=simple):
+                groups = fix_line_groups(lines, simple)
+                covered = [n for g in groups for n in range(g.first, g.last + 1)]
+                self.assertEqual(covered, list(range(len(lines))))
+        self.assertEqual(
+            changed_groups(lines, groups),
+            [(0, 1, ["第一章　初见"]), (3, 5, ["　　她推开门，走了。"])],
         )
 
     def test_simple_command_line_uses_its_own_suffix(self):

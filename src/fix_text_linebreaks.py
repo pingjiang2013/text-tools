@@ -94,6 +94,8 @@ MAX_OPEN_DELIMITER_LINES = 40
 FixResult = namedtuple(
     "FixResult", "output_path encoding input_lines output_lines replaced_chars"
 )
+# Input lines first to last (indexes from 0) and the output lines they became.
+LineGroup = namedtuple("LineGroup", "first last output")
 
 
 def default_output_path(input_path, simple=False):
@@ -397,8 +399,58 @@ def sequence_note(number, text):
     return f"第 {number} 行章节号不按顺序，留在正文：{text}"
 
 
+def visible_length(text):
+    return len("".join(text.split()))
+
+
+def group_paragraphs(sources, paragraphs):
+    """Return a LineGroup for each paragraph a body block was reflowed into.
+
+    sources holds (line index, text) for each line of the block. Reflowing
+    joins lines in order and drops only white space, so counting the other
+    characters shows which lines each paragraph came from.
+    """
+    groups = []
+    position = 0
+    for paragraph in paragraphs:
+        start = position
+        missing = visible_length(paragraph)
+        while position < len(sources) and (position == start or missing > 0):
+            missing -= visible_length(sources[position][1])
+            position += 1
+        groups.append(LineGroup(sources[start][0], sources[position - 1][0], [paragraph]))
+    if position < len(sources):  # Lines of odd white space that left nothing.
+        last = sources[-1][0]
+        if groups:
+            groups[-1] = groups[-1]._replace(last=last)
+        else:
+            groups.append(LineGroup(sources[0][0], last, []))
+    return groups
+
+
 def fix_linebreaks(lines, simple=False):
+    """Return the repaired lines; fix_line_groups says how they are made."""
+    return [line for group in fix_line_groups(lines, simple) for line in group.output]
+
+
+def changed_groups(lines, groups):
+    """Return the groups whose output differs from their input lines.
+
+    White space dropped from the end of a line doesn't count, since it can't
+    be seen.
+    """
+    return [
+        group
+        for group in groups
+        if [line.rstrip() for line in lines[group.first : group.last + 1]]
+        != [line.rstrip() for line in group.output]
+    ]
+
+
+def fix_line_groups(lines, simple=False):
     """Rejoin hard-wrapped paragraphs, keeping each title on a line of its own.
+
+    Returns LineGroups in order, which together cover every input line once.
 
     title_classifier decides the titles. Every kind but a chapter number out
     of sequence stays on its own line; text after a title that belongs to the
@@ -409,7 +461,8 @@ def fix_linebreaks(lines, simple=False):
     """
     clean_lines = [strip_line_break(line) for line in lines]
     titles = classify(clean_lines)
-    pieces = []  # Output lines, and lists for the body blocks between them.
+    # LineGroups, and between them the body blocks: lists of (index, text).
+    pieces = []
     body_block = []
     skip_until = -1
 
@@ -424,40 +477,48 @@ def fix_linebreaks(lines, simple=False):
             continue  # Already joined to the chapter number above it.
         if content(line) == "":
             end_body_block()
-            pieces.append("")
+            pieces.append(LineGroup(idx, idx, [""]))
             continue
 
         title = titles[idx]
         if title is None or title.kind == OUT_OF_SEQUENCE:
-            body_block.append(line)
+            body_block.append((idx, line))
             continue
 
         end_body_block()
         if title.kind == STRUCTURAL:
-            pieces.append(line.rstrip())
+            pieces.append(LineGroup(idx, idx, [line.rstrip()]))
             continue
         leading = line[: len(line) - len(line.lstrip(LEADING_WS))]
-        pieces.append(leading + title.text)
+        pieces.append(LineGroup(idx, title.last, [leading + title.text]))
         skip_until = title.last
         if title.body:
-            body_block.append(title.body)
+            body_block.append((idx, title.body))
 
     end_body_block()
 
-    blocks = [piece for piece in pieces if isinstance(piece, list)]
+    blocks = [
+        [text for _, text in piece] for piece in pieces if isinstance(piece, list)
+    ]
     if simple:
         reflow = join_unfinished_lines
     elif breaks_by_punctuation(blocks):
         reflow = reflow_by_punctuation
     else:
         reflow = reflow_body_block
-    out = []
+    groups = []
     for piece in pieces:
-        if isinstance(piece, list):
-            out.extend(join_speech_after_colons(reflow(piece)))
-        else:
-            out.append(piece)
-    return out
+        if not isinstance(piece, list):
+            groups.append(piece)
+            continue
+        paragraphs = join_speech_after_colons(reflow([text for _, text in piece]))
+        for group in group_paragraphs(piece, paragraphs):
+            if groups and group.first <= groups[-1].last:
+                # Body text split off the title on the same line.
+                title = groups.pop()
+                group = LineGroup(title.first, group.last, title.output + group.output)
+            groups.append(group)
+    return groups
 
 
 def process_file(input_path, output_path=None, encoding=None, simple=False):
