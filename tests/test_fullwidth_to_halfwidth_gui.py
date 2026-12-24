@@ -129,7 +129,7 @@ class WindowFlowTests(support.WindowTestCase):
     def test_failed_save_is_reported_and_can_be_retried(self):
         self.load(self.input)
 
-        with patch.object(gui, "write_lines", side_effect=OSError("磁盘已满")):
+        with patch.object(gui.gui_panel, "write_lines", side_effect=OSError("磁盘已满")):
             self.panel.save()
             self.settle()
         self.assertEqual(self.status(), "处理失败：磁盘已满")

@@ -54,12 +54,15 @@ from gui_common import (
     BORDER,
     CARD,
     DANGER,
-    FIELD,
     HOVER,
     MUTED,
     PRESENT_WINDOW_DELAY_MS,
     TEXT,
+    TEXT_FILE_TYPES,
     WARNING,
+    Fonts,
+    form_label,
+    outline_button,
     present_window,
     set_window_icon,
     set_windows_app_id,
@@ -67,11 +70,12 @@ from gui_common import (
 from gui_panel import (
     AUTO_ENCODING,
     ENCODINGS,
-    TEXT_FILE_TYPES,
-    Fonts,
-    FormError,
     check_input,
+    form_card,
+    option_menu,
+    path_row,
 )
+from util_common import FormError
 
 # Shown in the window. A release's tag is this with a v in front.
 VERSION = "1.4.3"
@@ -207,30 +211,20 @@ class App:
         )
         self.description_label.pack(side="left", padx=(14, 0), pady=(6, 0))
 
-        self.file_card = gui_panel.form_card(content)
+        self.file_card = form_card(content)
         self.file_card.grid(row=1, column=0, sticky="ew", pady=(0, 12))
-        self.input_entry, self.input_button = gui_panel.path_row(
+        self.input_entry, self.input_button = path_row(
             self.file_card, self.fonts, "输入文件", self.input_path, "浏览…", self.browse_input, 0
         )
         self.input_entry.bind("<Return>", lambda _event: self.load())
-        self.reload_button = gui_panel.outline_button(
+        self.reload_button = outline_button(
             self.file_card, self.fonts, "重新读取", self.load, width=96
         )
         self.reload_button.grid(row=0, column=3, padx=(0, 14), pady=(14, 6))
 
-        gui_panel.form_label(self.file_card, self.fonts, "编码", 1)
-        self.encoding_menu = ctk.CTkOptionMenu(
-            self.file_card,
-            values=list(ENCODINGS),
-            variable=self.encoding,
-            width=150,
-            height=34,
-            font=self.fonts.body,
-            dropdown_font=self.fonts.body,
-            fg_color=FIELD,
-            button_color=BORDER,
-            button_hover_color=HOVER,
-            text_color=TEXT,
+        form_label(self.file_card, self.fonts, "编码", 1)
+        self.encoding_menu = option_menu(
+            self.file_card, self.fonts, list(ENCODINGS), self.encoding, 150
         )
         self.encoding_menu.grid(row=1, column=1, sticky="w", pady=(6, 14))
 
@@ -334,7 +328,7 @@ class App:
         if self.active_panel.needs_file:
             self.active_panel.show_document(document)
 
-    def _forget_document(self, message: str = "", colour=MUTED) -> None:
+    def _forget_document(self, message: str = gui_panel.READY_MESSAGE, colour=MUTED) -> None:
         self.document = None
         for panel in self.panels.values():
             if panel.needs_file:
@@ -379,7 +373,9 @@ class App:
                     panel.set_status(f"处理失败：{value}", DANGER)
         except queue.Empty:
             pass
-        self.poll_id = self.root.after(POLL_INTERVAL_MS, self._drain_events)
+        finally:
+            # Even if a callback raised, or nothing would ever finish again.
+            self.poll_id = self.root.after(POLL_INTERVAL_MS, self._drain_events)
 
     def _set_busy(self, busy: bool) -> None:
         self.busy = busy

@@ -77,6 +77,23 @@ class StyleTests(unittest.TestCase):
         self.assertEqual(result.lines, ["don't 和 '90s 和 James' 书\n"])
         self.assertEqual(result.changed, 0)
 
+    def test_curly_apostrophes_in_latin_words_stay(self):
+        for style, quotes in (("curly", "“”‘’"), ("corner", "「」『』")):
+            opening, closing, inner_opening, inner_closing = quotes
+            for text in ("don’t 和 it’s", "l’été et l’école", "rock’n’roll", "Hawai‘i"):
+                with self.subTest(text, style=style):
+                    result = normalize([f"他说：“‘{text}’，对。”\n"], style)
+
+                    self.assertEqual(result.lines, [
+                        f"他说：{opening}{inner_opening}{text}{inner_closing}，对。{closing}\n"
+                    ])
+                    self.assertEqual(result.unresolved, [])
+
+    def test_a_straight_quote_after_an_accented_letter_is_an_apostrophe(self):
+        result = normalize(["café' 和 'été\n"])
+
+        self.assertEqual((result.lines, result.unresolved), (["café' 和 'été\n"], []))
+
     def test_text_already_in_style_is_unchanged(self):
         result = normalize(["“你好，”他说。\n"])
 

@@ -19,22 +19,30 @@ from __future__ import annotations
 
 import sys
 import tkinter as tk
+from typing import NamedTuple
 
 import customtkinter as ctk
 
 import gui_panel
 import remove_lines_by_content as core
-from gui_common import MUTED
+from gui_common import MUTED, entry, form_label
 from gui_panel import (
-    PREVIEW_LINES,
-    ToolPanel,
-    clip_line,
-    encoding_label,
-    quietly,
+    PreviewPanel,
+    clip_rows,
+    file_summary,
+    line_of_listed,
+    listed,
+    set_text,
 )
-from text_io import split_lines
+from text_io import write_lines
 
 TOOL = "remove-lines"
+
+
+class Removal(NamedTuple):
+    keyword: str
+    matches: list  # (line number from 1, line) for each line to remove.
+    kept: int  # How many lines stay.
 
 
 def clean_keyword(text: str) -> str:
@@ -45,8 +53,13 @@ def clean_keyword(text: str) -> str:
     return text.strip("\r\n")
 
 
+def find_lines(lines: list, keyword: str) -> Removal:
+    matches = core.find_matching_lines(lines, keyword) if keyword else []
+    return Removal(keyword, matches, len(lines) - len(matches))
+
+
 def preview_summary(encoding: str, total: int, removed: int, keyword: str) -> str:
-    summary = f"编码 {encoding_label(encoding)}，共 {total} 行"
+    summary = file_summary(encoding, total)
     if not keyword:
         return f"{summary}，请填写要删除的内容"
     if not removed:
@@ -56,28 +69,19 @@ def preview_summary(encoding: str, total: int, removed: int, keyword: str) -> st
 
 def preview_text(matches: list) -> str:
     """Show the matching lines with their line numbers, saying when some are left out."""
-    text = "\n".join(
-        f"{number}\t{clip_line(line)}" for number, line in matches[:PREVIEW_LINES]
-    )
-    if len(matches) > PREVIEW_LINES:
-        text += f"\n\n…… 仅显示前 {PREVIEW_LINES} 行，共 {len(matches)} 行"
-    return text
+    return clip_rows([listed(number, line) for number, line in matches], "行")
 
 
-class Panel(ToolPanel):
+class Panel(PreviewPanel):
     key = TOOL
     title = "按内容删行"
     description = "删除包含指定文字的整行"
+    default_output = staticmethod(core.default_output_path)
 
-    def build(self) -> None:
-        self.lines = None
-        self.matches: list = []
+    def build_form(self, form) -> None:
         self.keyword = tk.StringVar()
-
-        form = gui_panel.form_card(self)
-        form.grid(row=0, column=0, sticky="ew")
-        gui_panel.form_label(form, self.fonts, "要删除的内容", 0)
-        self.keyword_entry = gui_panel.entry(form, self.fonts, self.keyword)
+        form_label(form, self.fonts, "要删除的内容", 0)
+        self.keyword_entry = entry(form, self.fonts, self.keyword)
         self.keyword_entry.grid(
             row=0, column=1, columnspan=2, sticky="ew", padx=(0, 14), pady=(14, 2)
         )
@@ -89,89 +93,52 @@ class Panel(ToolPanel):
         ).grid(row=1, column=1, columnspan=2, sticky="w", pady=(0, 4))
         self.output_row(form, 2)
         form.grid_rowconfigure(3, minsize=8)
-
-        results = self.results_card(1)
-        results.grid_rowconfigure(2, weight=1)
-        ctk.CTkLabel(
-            results,
-            text="将被删除的行（行号和内容）",
-            font=self.fonts.body,
-            text_color=MUTED,
-            anchor="w",
-        ).grid(row=1, column=0, sticky="ew", padx=14)
-        self.preview_box = gui_panel.textbox(results, self.fonts)
-        self.preview_box.grid(row=2, column=0, sticky="nsew", padx=14, pady=(0, 14))
-        self.open_lines_from(self.preview_box, gui_panel.line_of_listed)
-
-        actions = self.actions_row(2)
-        self.main_button = gui_panel.primary_button(actions, self.fonts, "保存", self.save)
-        self.main_button.pack(side="left")
-
         self.keyword.trace_add("write", lambda *_: self.refresh())
 
     def busy_widgets(self) -> list:
-        return [self.keyword_entry, self.output_entry, self.output_button]
+        return [*super().busy_widgets(), self.keyword_entry]
 
     def show_document(self, document) -> None:
         super().show_document(document)
-        self.hide_continue()
-        self.fill_output(document.path, core.default_output_path(document.path))
-        self.lines = split_lines(document.text)
-        self.refresh()
         self.keyword_entry.focus_set()
 
     def refresh(self) -> None:
-        if self.lines is None:
+        """Look for the lines at once: this runs for every key typed."""
+        if self.document is None:
             return
+        self.hide_continue()
         keyword = clean_keyword(self.keyword.get())
-        self.matches = core.find_matching_lines(self.lines, keyword) if keyword else []
-        gui_panel.set_text(self.preview_box, preview_text(self.matches))
-        self.show_summary(
-            preview_summary(self.document.encoding, len(self.lines), len(self.matches), keyword)
-        )
-        self.update_action()
+        self.show_preview(find_lines(self.document.lines, keyword), (keyword,))
 
-    def save(self) -> None:
-        keyword = clean_keyword(self.keyword.get())
-        if self.app.busy or not self.matches or not keyword:
-            return
-        path = self.output_target()
-        if path is None:
-            return
-        document = self.document
+    def write(self, path: str, document, result: Removal) -> None:
+        kept, _ = core.remove_matching_lines(document.lines, result.keyword)
+        write_lines(path, kept)
 
-        def work():
-            with quietly():
-                return core.process_file(
-                    document.path, keyword, path, encoding=document.encoding
-                )
-
-        self.app.run(work, "正在保存…", self._saved)
-
-    def _saved(self, result) -> None:
-        self.show_saved(
-            f"已保存：{result.output_path}（删除 {result.removed} 行，保留 {result.kept} 行）",
-            result.output_path,
-            result.replaced,
+    def build_results(self, results) -> None:
+        [self.preview_box] = self.text_boxes(
+            results, ("将被删除的行（行号和内容）", line_of_listed)
         )
 
-    def clear(self) -> None:
-        self.lines = None
-        self.matches = []
-        gui_panel.set_text(self.preview_box, "")
-        self.update_action()
+    def fill_boxes(self, result: Removal) -> None:
+        set_text(self.preview_box, preview_text(result.matches))
 
-    def update_action(self) -> None:
-        if self.matches and not self.app.busy:
-            gui_panel.set_primary(self.main_button, True, f"删除 {len(self.matches)} 行并保存")
-        else:
-            gui_panel.set_primary(self.main_button, False, "保存")
+    def summary(self, result: Removal) -> str:
+        return preview_summary(
+            self.document.encoding,
+            len(self.document.lines),
+            len(result.matches),
+            result.keyword,
+        )
+
+    def save_text(self, result: Removal) -> str:
+        return f"删除 {len(result.matches)} 行并保存" if result.matches else ""
+
+    def saved_note(self, result: Removal) -> str:
+        return f"删除 {len(result.matches)} 行，保留 {result.kept} 行"
 
 
 def main() -> int:
-    import text_tools_gui
-
-    return text_tools_gui.main(["--tool", TOOL, *sys.argv[1:]])
+    return gui_panel.launch(TOOL)
 
 
 if __name__ == "__main__":

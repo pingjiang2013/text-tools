@@ -10,12 +10,13 @@
 """The 正文缩进 tool of the 文本工具 window, for normalize_body_indent.py.
 
 Run with ``uv run normalize_body_indent_gui.py`` to open the window at this
-tool. Reading a file lists the title lines, which stay as they are, and shows
-the text with every other non-blank line starting with two full-width spaces,
-whatever indent it had. Unlike 换行修复, no lines are joined, so it suits text
-with one paragraph per line. The text is written as UTF-8 with each line's own
-line ending. Nothing is written until Save is pressed, an existing output file
-needs confirming, and the input file is never modified.
+tool. Reading a file lists the title lines, which stay as they are but for
+half-width spaces made full-width, and shows the text with every other
+non-blank line starting with two full-width spaces, whatever indent it had.
+Unlike 换行修复, no lines are joined, so it suits text with one paragraph per
+line. The text is written as UTF-8 with each line's own line ending. Nothing is
+written until Save is pressed, an existing output file needs confirming, and
+the input file is never modified.
 """
 
 from __future__ import annotations
@@ -24,8 +25,14 @@ import sys
 
 import gui_panel
 import normalize_body_indent as core
-from gui_panel import ToolPanel, clip_lines, encoding_label, titles_text
-from text_io import split_lines, write_lines
+from gui_panel import (
+    PreviewPanel,
+    clip_lines,
+    file_summary,
+    line_of_listed,
+    set_text,
+    titles_text,
+)
 
 TOOL = "body-indent"
 
@@ -39,9 +46,7 @@ def preview_summary(
     out_of_sequence: int = 0,
     titles_changed: int = 0,
 ) -> str:
-    summary = f"编码 {encoding_label(encoding)}，共 {total} 行"
-    if out_of_sequence:
-        summary += f"，{out_of_sequence} 个章节号不按顺序，当作正文"
+    summary = file_summary(encoding, total, out_of_sequence)
     if titles:
         summary += f"，保留 {titles} 个标题行"
     if titles_changed:
@@ -60,12 +65,6 @@ def lines_changed(result: core.BodyIndentResult) -> int:
     return result.changed + result.titles_changed
 
 
-def indent_body(text: str) -> tuple:
-    """(line count, body indent result) for a document's text."""
-    lines = split_lines(text)
-    return len(lines), core.indent_body(lines)
-
-
 def saved_changes(result: core.BodyIndentResult) -> str:
     parts = []
     if result.changed:
@@ -75,98 +74,47 @@ def saved_changes(result: core.BodyIndentResult) -> str:
     return "，".join(parts)
 
 
-class Panel(ToolPanel):
+class Panel(PreviewPanel):
     key = TOOL
     title = "正文缩进"
     description = "每个正文行都以两个全角空格开头；标题中的半角空格改为全角，空行保持不变，也不合并行"
+    working = "正在查找标题…"
+    default_output = staticmethod(core.default_output_path)
+    saved_note = staticmethod(saved_changes)
 
-    def build(self) -> None:
-        self.result: core.BodyIndentResult | None = None
+    def make(self, document) -> core.BodyIndentResult:
+        return core.indent_body(document.lines)
 
-        form = gui_panel.form_card(self)
-        form.grid(row=0, column=0, sticky="ew")
-        self.output_row(form, 0)
-        form.grid_rowconfigure(1, minsize=8)
-
-        results = self.results_card(1)
-        results.grid_columnconfigure(0, weight=2, uniform="panes")
-        results.grid_columnconfigure(1, weight=3, uniform="panes")
-        results.grid_rowconfigure(2, weight=1)
-        self.titles_box = gui_panel.pane(results, self.fonts, "标题行（行号和原内容）", 0)
-        self.open_lines_from(self.titles_box, gui_panel.line_of_listed)
-        self.indented_box = gui_panel.pane(results, self.fonts, "调整缩进后", 1)
-
-        actions = self.actions_row(2)
-        self.main_button = gui_panel.primary_button(actions, self.fonts, "保存", self.save)
-        self.main_button.pack(side="left")
-
-    def busy_widgets(self) -> list:
-        return [self.output_entry, self.output_button]
-
-    def show_document(self, document) -> None:
-        super().show_document(document)
-        self.clear()
-        self.hide_continue()
-        self.fill_output(document.path, core.default_output_path(document.path))
-        self.compute(lambda: indent_body(document.text), "正在查找标题…", self._show_preview)
-
-    def _show_preview(self, outcome) -> None:
-        total, result = outcome
-        self.result = result
-        gui_panel.set_text(self.titles_box, titles_text(result.titles, result.out_of_sequence))
-        gui_panel.set_text(self.indented_box, clip_lines(result.lines))
-        self.show_summary(
-            preview_summary(
-                self.document.encoding,
-                total,
-                len(result.titles),
-                result.body,
-                result.changed,
-                len(result.out_of_sequence),
-                result.titles_changed,
-            )
-        )
-        self.update_action()
-
-    def save(self) -> None:
-        result = self.result
-        if self.app.busy or not result or not lines_changed(result):
-            return
-        path = self.output_target()
-        if path is None:
-            return
-
-        def work():
-            write_lines(path, result.lines)
-            return path
-
-        self.app.run(work, "正在保存…", lambda path: self._saved(path, result))
-
-    def _saved(self, path: str, result: core.BodyIndentResult) -> None:
-        replaced = self.document.replaced if self.document else 0
-        self.show_saved(
-            f"已保存：{path}（{saved_changes(result)}）", path, replaced
+    def build_results(self, results) -> None:
+        self.titles_box, self.indented_box = self.text_boxes(
+            results,
+            ("标题行（行号和原内容）", line_of_listed),
+            ("调整缩进后", None),
+            weights=(2, 3),
         )
 
-    def clear(self) -> None:
-        self.result = None
-        gui_panel.set_text(self.titles_box, "")
-        gui_panel.set_text(self.indented_box, "")
-        self.update_action()
+    def fill_boxes(self, result: core.BodyIndentResult) -> None:
+        set_text(self.titles_box, titles_text(result.titles, result.out_of_sequence))
+        set_text(self.indented_box, clip_lines(result.lines))
 
-    def update_action(self) -> None:
-        if self.result and lines_changed(self.result) and not self.app.busy:
-            gui_panel.set_primary(
-                self.main_button, True, f"调整 {lines_changed(self.result)} 行并保存"
-            )
-        else:
-            gui_panel.set_primary(self.main_button, False, "保存")
+    def summary(self, result: core.BodyIndentResult) -> str:
+        return preview_summary(
+            self.document.encoding,
+            len(self.document.lines),
+            len(result.titles),
+            result.body,
+            result.changed,
+            len(result.out_of_sequence),
+            result.titles_changed,
+        )
+
+    def save_text(self, result: core.BodyIndentResult) -> str:
+        changed = lines_changed(result)
+        return f"调整 {changed} 行并保存" if changed else ""
 
 
 def main() -> int:
-    import text_tools_gui
-
-    return text_tools_gui.main(["--tool", TOOL, *sys.argv[1:]])
+    return gui_panel.launch(TOOL)
 
 
 if __name__ == "__main__":

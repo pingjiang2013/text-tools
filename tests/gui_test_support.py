@@ -7,6 +7,7 @@ import tempfile
 import time
 import tkinter as tk
 import unittest
+from unittest.mock import patch
 
 try:
     import customtkinter as ctk
@@ -47,6 +48,16 @@ class WindowTestCase(unittest.TestCase):
             self.skipTest(f"no display: {error}")
         self.addCleanup(self.root.destroy)
         self.root.withdraw()
+        for change in (
+            # Look for finished work more often than a person needs, to save time.
+            patch.object(text_tools_gui, "POLL_INTERVAL_MS", 10),
+            # A real question would wait on the screen for an answer.
+            patch.object(
+                text_tools_gui.messagebox, "askyesno", side_effect=AssertionError("asked")
+            ),
+        ):
+            change.start()
+            self.addCleanup(change.stop)
         self.app = text_tools_gui.App(self.root, self.TOOL)
         self.addCleanup(lambda: self.root.after_cancel(self.app.poll_id))
         self.panel = self.app.panels[self.TOOL]

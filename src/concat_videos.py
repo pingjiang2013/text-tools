@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from explorer_sort import explorer_sort_key
+from util_common import configure_console
 
 EXTENSIONS = {".mp4", ".mkv", ".mov", ".ts", ".m4v"}
 
@@ -74,6 +75,7 @@ def concat_videos(directory, output):
 
 
 def main():
+    configure_console()
     parser = argparse.ArgumentParser(
         description="使用 FFmpeg 无损拼接目录中的视频"
     )
@@ -94,8 +96,7 @@ def main():
 
     try:
         concat_videos(directory, output)
-    except (ValueError, FileExistsError, RuntimeError,
-            subprocess.CalledProcessError) as e:
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as e:
         print(f"\n错误：{e}", file=sys.stderr)
         sys.exit(1)
 

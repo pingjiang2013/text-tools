@@ -8,7 +8,7 @@
 
 第一步把误放在下一行开头的英文双引号移回上一行末尾。然后把引号统一为
 “” ‘’（默认）或 「」 『』：外层是 " ＂ “” 「」，内层是 ' ＇ ‘’ 『』。
-直引号按出现顺序交替作为前引号和后引号；英文单词里的撇号（如 don't）不变。
+直引号按出现顺序交替作为前引号和后引号；英文单词里的撇号（如 don't 和 don’t）不变。
 写反的弯引号按位置改正。无法确定的行保持原样，并列出行号供检查。
 
 无参数运行时浏览目录并选择 TXT 文件，默认输出为 <文件名>_fixed<扩展名>。
@@ -19,11 +19,19 @@
 
 import argparse
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
-from text_io import read_decoded, split_lines, suffixed_path, write_lines
-from util_common import configure_console, pick_txt_file, same_file
+from text_io import is_blank, read_lines, suffixed_path, without_ending, write_lines
+from text_title_helpers import leading_indent
+from util_common import (
+    add_input_arguments,
+    add_output_argument,
+    check_output_path,
+    configure_console,
+    run_file_tool,
+)
 
 STYLES = {
     # style: (outer open, outer close, inner open, inner close)
@@ -31,14 +39,20 @@ STYLES = {
     "corner": ("「", "」", "『", "』"),
 }
 DEFAULT_STYLE = "curly"
+OUTPUT_SUFFIX = "_fixed"
 OUTER, INNER = 0, 1
 OPEN, CLOSE = "open", "close"
-# Quote characters: level, and direction for the ones that show it.
-STRAIGHT = {'"': OUTER, "＂": OUTER, "'": INNER, "＇": INNER}
-CURLY = {"“": (OUTER, OPEN), "”": (OUTER, CLOSE), "‘": (INNER, OPEN), "’": (INNER, CLOSE)}
 # Nobody types a corner bracket the wrong way round, so its direction is trusted.
-CORNER = {"「": (OUTER, OPEN), "」": (OUTER, CLOSE), "『": (INNER, OPEN), "』": (INNER, CLOSE)}
-LEADING_WS = " \t\u3000"
+STRAIGHT, CURLY, CORNER = "straight", "curly", "corner"
+# Quote characters: level, kind, and direction for the ones that show it.
+QUOTES = {
+    '"': (OUTER, STRAIGHT, None), "＂": (OUTER, STRAIGHT, None),
+    "'": (INNER, STRAIGHT, None), "＇": (INNER, STRAIGHT, None),
+    "“": (OUTER, CURLY, OPEN), "”": (OUTER, CURLY, CLOSE),
+    "‘": (INNER, CURLY, OPEN), "’": (INNER, CURLY, CLOSE),
+    "「": (OUTER, CORNER, OPEN), "」": (OUTER, CORNER, CLOSE),
+    "『": (INNER, CORNER, OPEN), "』": (INNER, CORNER, CLOSE),
+}
 SENTENCE_END = set("。！？…!?」』”’\"'）)")
 # A quote left open can't run on for longer than this before it counts as unclosed.
 MAX_OPEN_LINES = 40
@@ -79,7 +93,7 @@ def fix_stray_quotes(lines: List[str]) -> Tuple[List[str], List[int]]:
             continue
 
         # 引号放在换行符之前，保留 LF、CRLF 或 CR。
-        end = len(previous.rstrip("\r\n"))
+        end = len(without_ending(previous))
         result[index - 1] = previous[:end] + '"' + previous[end:]
         indent_end = len(current) - len(stripped)
         result[index] = current[:indent_end] + current[indent_end + 1 :]
@@ -87,33 +101,33 @@ def fix_stray_quotes(lines: List[str]) -> Tuple[List[str], List[int]]:
     return result, moved
 
 
-def is_word_char(char: Optional[str]) -> bool:
-    return char is not None and char.isascii() and char.isalnum()
+def is_word_char(char: str) -> bool:
+    """Whether a character is a digit or a Latin letter, é included."""
+    return char.isalnum() and (
+        char.isascii() or unicodedata.name(char, "").startswith("LATIN ")
+    )
+
+
+def is_apostrophe(line: str, position: int) -> bool:
+    """Whether a single quote is an apostrophe: in don't, don’t or l’été.
+
+    A straight one is next to a Latin letter or digit, a curly one between
+    two: ’ also closes a quote after a word.
+    """
+    before = is_word_char(line[position - 1 : position])
+    after = is_word_char(line[position + 1 : position + 2])
+    if QUOTES[line[position]][1] == STRAIGHT:
+        return before or after
+    return before and after
 
 
 def quote_tokens(line: str) -> List[Tuple[int, int, str, Optional[str]]]:
-    """(position, level, kind, direction) of each quote in a line.
-
-    A straight ' next to a Latin letter or digit is an apostrophe, not a quote.
-    """
-    tokens = []
-    for position, char in enumerate(line):
-        if char in STRAIGHT:
-            if char in "'＇":
-                before = line[position - 1] if position else None
-                after = line[position + 1] if position + 1 < len(line) else None
-                if is_word_char(before) or is_word_char(after):
-                    continue
-            tokens.append((position, STRAIGHT[char], "straight", None))
-        elif char in CURLY:
-            tokens.append((position, *CURLY[char][:1], "curly", CURLY[char][1]))
-        elif char in CORNER:
-            tokens.append((position, *CORNER[char][:1], "corner", CORNER[char][1]))
-    return tokens
-
-
-def body_start(line: str) -> int:
-    return len(line) - len(line.lstrip(LEADING_WS))
+    """(position, level, kind, direction) of each quote in a line, apostrophes aside."""
+    return [
+        (position, *QUOTES[char])
+        for position, char in enumerate(line)
+        if char in QUOTES and not (char in "'＇‘’" and is_apostrophe(line, position))
+    ]
 
 
 def ends_sentence(line: str) -> bool:
@@ -121,10 +135,6 @@ def ends_sentence(line: str) -> bool:
     paragraph rather than continuing a hard-wrapped one."""
     body = line.rstrip()
     return bool(body) and body[-1] in SENTENCE_END
-
-
-def is_blank(line: str) -> bool:
-    return not line.strip()
 
 
 def closes_quote(token: Optional[tuple], tokens: list) -> bool:
@@ -138,7 +148,7 @@ def closes_quote(token: Optional[tuple], tokens: list) -> bool:
         return False
     if token[3] is not None:
         return token[3] == CLOSE
-    straight = [t for t in tokens if t[1] == token[1] and t[2] == "straight"]
+    straight = [t for t in tokens if t[1] == token[1] and t[2] == STRAIGHT]
     return len(straight) % 2 == 1
 
 
@@ -165,12 +175,11 @@ def normalize_quotes(lines: List[str], style: str = DEFAULT_STYLE) -> Normalized
     Straight quotes alternate between opening and closing, and that order runs
     on across hard-wrapped lines. A quote still open at a blank line, or at an
     indented line after a sentence end, has ended its paragraph: that is fine
-    when the next paragraph
-    reopens it with a quote that shows its direction (speech running over
-    several paragraphs), otherwise the line that opened it is left unchanged and
-    listed. A curly quote facing the wrong way is turned by its position, but
-    only in a line whose quotes then pair up; a line where they don't is left
-    unchanged and listed too.
+    when the next paragraph reopens it with a quote that shows its direction
+    (speech running over several paragraphs), otherwise the line that opened it
+    is left unchanged and listed. A curly quote facing the wrong way is turned
+    by its position, but only in a line whose quotes then pair up; a line where
+    they don't is left unchanged and listed too.
     """
     glyphs = STYLES[style]
     fixed, moved = fix_stray_quotes(lines)
@@ -194,7 +203,7 @@ def normalize_quotes(lines: List[str], style: str = DEFAULT_STYLE) -> Normalized
         if is_blank(line):
             crossed = [True, True]
             continue
-        start = body_start(line)
+        start = len(leading_indent(line))
         tokens = quote_tokens(line)
         first: Dict[int, tuple] = {}
         for token in tokens:
@@ -212,7 +221,7 @@ def normalize_quotes(lines: List[str], style: str = DEFAULT_STYLE) -> Normalized
                 # The next paragraph reopens the speech: the open one may stay.
                 opener[level] = None
                 crossed[level] = False
-            elif at_start and token[2] == "straight":
+            elif at_start and token[2] == STRAIGHT:
                 # A line starting with " opens a quote: the earlier one never closed.
                 close_unclosed(level)
             elif boundary and not closes_quote(token, tokens):
@@ -222,15 +231,11 @@ def normalize_quotes(lines: List[str], style: str = DEFAULT_STYLE) -> Normalized
         state = [opener[OUTER] is not None, opener[INNER] is not None]
         suspect = False
         for position, level, kind, direction in tokens:
-            expected = CLOSE if state[level] else OPEN
-            if kind == "corner" and direction != expected:
+            chosen = CLOSE if state[level] else OPEN
+            if direction not in (None, chosen):
                 suspect = True
-                chosen = direction
-            elif kind == "curly" and direction != expected:
-                suspect = True
-                chosen = expected
-            else:
-                chosen = expected
+                if kind == CORNER:
+                    chosen = direction
             if chosen == CLOSE and opener[level] not in (None, index):
                 links.append((opener[level], index))
             state[level] = chosen == OPEN
@@ -264,28 +269,20 @@ def normalize_quotes(lines: List[str], style: str = DEFAULT_STYLE) -> Normalized
 
 
 def default_output_path(input_path: Path) -> Path:
-    return Path(suffixed_path(input_path, "_fixed"))
+    return Path(suffixed_path(input_path, OUTPUT_SUFFIX))
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    add_input_arguments(parser)
     parser.add_argument(
-        "input", type=Path, nargs="?",
-        help="输入文本文件；省略时浏览目录并选择文件",
+        "positional_output", nargs="?", help="输出文本文件（兼容原有位置参数用法）"
     )
-    parser.add_argument(
-        "positional_output", type=Path, nargs="?",
-        help="输出文本文件（兼容原有位置参数用法）",
-    )
-    parser.add_argument(
-        "-o", "--output", type=Path,
-        help="UTF-8 输出文本文件，默认使用 _fixed 后缀；已有文件会被覆盖",
-    )
+    add_output_argument(parser, f"{OUTPUT_SUFFIX} 后缀")
     parser.add_argument(
         "--style", choices=sorted(STYLES), default=DEFAULT_STYLE,
         help="curly：“” ‘’（默认）；corner：「」 『』",
     )
-    parser.add_argument("--encoding", help="输入文件编码，例如 big5（默认自动检测）")
     args = parser.parse_args(argv)
     if args.positional_output is not None and args.output is not None:
         parser.error("输出位置参数与 -o/--output 不能同时使用。")
@@ -294,13 +291,10 @@ def parse_args(argv=None):
 
 
 def process_file(input_path, output_path=None, encoding=None, style=DEFAULT_STYLE) -> QuoteResult:
-    input_path = Path(input_path)
     output_path = Path(output_path) if output_path else default_output_path(input_path)
-    if same_file(input_path, output_path):
-        raise ValueError("输入与输出必须是不同文件，原文件需要保留。")
+    check_output_path(input_path, output_path)
 
-    text, used, replaced = read_decoded(input_path, encoding)
-    lines = split_lines(text)
+    lines, used, replaced = read_lines(input_path, encoding)
     result = normalize_quotes(lines, style)
     write_lines(output_path, result.lines)
     print(
@@ -320,21 +314,11 @@ def process_file(input_path, output_path=None, encoding=None, style=DEFAULT_STYL
 def main(argv=None) -> int:
     configure_console()
     args = parse_args(argv)
-    try:
-        input_path = args.input or pick_txt_file()
-        if input_path is None:
-            return 1
-        if not Path(input_path).is_file():
-            print(f"找不到文件: {input_path}", file=sys.stderr)
-            return 1
+
+    def work(input_path):
         process_file(input_path, args.output, args.encoding, args.style)
-    except (EOFError, KeyboardInterrupt):
-        print("\n已取消。", file=sys.stderr)
-        return 1
-    except (OSError, UnicodeError, ValueError) as error:
-        print(f"处理失败：{error}", file=sys.stderr)
-        return 1
-    return 0
+
+    return run_file_tool(args.input_txt, work)
 
 
 if __name__ == "__main__":

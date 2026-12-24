@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 import io
 import os
+import shutil
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -86,6 +87,16 @@ class SourceRewriteTests(unittest.TestCase):
         self.assertEqual(text.count("\ufffd"), 1)
         self.assertEqual(text.count("这是一段"), 120)
 
+    def test_undecodable_bytes_in_utf8_are_counted_and_the_file_left_alone(self):
+        raw = "正文一。\n".encode("utf-8") + b"\xff\n" + "正文二。\n".encode("utf-8")
+        self.path.write_bytes(raw)
+
+        result = merge_texts._to_utf8(str(self.path))
+
+        self.assertEqual(result, ("正文一。\n\ufffd\n正文二。\n", False, 1))
+        self.assertEqual(self.path.read_bytes(), raw)
+        self.assertFalse(self.backup.exists())
+
 
 class MergeTextsTests(unittest.TestCase):
     def test_runtime_directory_uses_source_script_parent(self):
@@ -132,6 +143,35 @@ class MergeTextsTests(unittest.TestCase):
             )
 
         self.assertEqual(files, ["2.txt", "10.txt"])
+
+    def test_the_output_is_left_out_however_its_path_is_spelled(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for name in ("1.txt", "merged.txt"):
+                Path(temp_dir, name).write_text(name, encoding="utf-8")
+            spellings = [os.path.join(temp_dir, ".", "merged.txt")]
+            if Path(temp_dir, "MERGED.TXT").exists():  # A disk that ignores case.
+                spellings.append(os.path.join(temp_dir, "MERGED.TXT"))
+
+            for output in spellings:
+                with self.subTest(output):
+                    self.assertEqual(
+                        merge_texts.list_text_files(temp_dir, ".txt", output), ["1.txt"]
+                    )
+
+    def test_an_unusable_output_is_refused_before_any_source_is_changed(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir, "1.txt")
+            source.write_bytes("正文\n".encode("gb18030"))
+            for output, message in (
+                (temp_dir, "输出路径是文件夹"),
+                (os.path.join(temp_dir, "missing", "out.txt"), "输出文件夹不存在"),
+                (str(source), "不能是要合并的文件"),
+            ):
+                with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                    merge_texts.merge(temp_dir, ["1.txt"], output)
+
+            self.assertEqual(source.read_bytes(), "正文\n".encode("gb18030"))
+            self.assertEqual(os.listdir(temp_dir), ["1.txt"])
 
     def test_merge_inserts_a_blank_line_between_files(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -185,6 +225,8 @@ class MergeTextsTests(unittest.TestCase):
             (["a\r\n", "b\n"], "\r\n"),
             (["a\nb\r\n"], "\n"),
             (["x", "a\rb\n"], "\r"),
+            # The CR and LF of a CRLF are neither.
+            (["a\r\nb\nc\nd\re\r"], "\n"),
         ]
         for texts, expected in cases:
             with self.subTest(texts=texts):
@@ -230,6 +272,25 @@ class MergeTextsTests(unittest.TestCase):
             "非 UTF-8 文件转换前备份为 *.bak？", default="y"
         )
 
+    def test_interactive_mode_leaves_out_an_earlier_output_and_protects_the_sources(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for name in ("1.txt", "merged.txt"):
+                Path(temp_dir, name).write_text(name, encoding="utf-8")
+            source = os.path.join(temp_dir, "1.txt")
+            answers = [temp_dir, "", "", source, "", ""]
+
+            with redirect_stdout(io.StringIO()) as out, \
+                    patch("builtins.input", side_effect=answers):
+                result = merge_texts._interactive()
+
+        self.assertEqual(
+            result, (temp_dir, ["1.txt"], os.path.join(temp_dir, "merged.txt"), True)
+        )
+        self.assertIn("输出文件不能是要合并的文件", out.getvalue())
+
+    def test_order_with_a_digit_that_is_no_number_is_refused(self):
+        self.assertIsNone(merge_texts._parse_order("²", ["a.txt", "b.txt"])[0])
+
     def test_confirmation_can_enter_reorder_loop(self):
         with (
             patch("merge_texts.ask_text", return_value="e"),
@@ -254,6 +315,44 @@ class MergeTextsTests(unittest.TestCase):
         merge.assert_called_once_with(
             "texts", ["1.txt"], os.path.join("texts", "merged.txt"), backup=False
         )
+
+
+class CommandLineTests(unittest.TestCase):
+    """Runs the command line in a folder of the user's, away from the script."""
+
+    def setUp(self):
+        self.directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.directory)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.directory)
+        Path("parts").mkdir()
+        for name in ("1.txt", "2.txt"):
+            Path("parts", name).write_text(name + "\n", encoding="utf-8")
+
+    def run_main(self, *argv):
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            code = merge_texts.main(list(argv))
+        return code, err.getvalue()
+
+    def test_relative_paths_are_the_users(self):
+        self.assertEqual(self.run_main("--dir", "parts", "--out", "all.txt", "-y"), (0, ""))
+
+        self.assertEqual(Path("all.txt").read_text(encoding="utf-8"), "1.txt\n\n2.txt\n")
+
+    def test_errors_are_reported_without_a_traceback(self):
+        for argv, message in (
+            (["--dir", "none", "-y"], "目录不存在: none"),
+            (["--dir", "parts", "--out", "none/all.txt", "-y"], "处理失败: 输出文件夹不存在"),
+        ):
+            with self.subTest(argv):
+                code, error = self.run_main(*argv)
+                self.assertEqual(code, 1)
+                self.assertIn(message, error)
+
+    def test_cancelling_the_wizard_or_the_question_is_no_error(self):
+        for argv in (["--dir", "parts"], []):  # The wizard moves to the script's folder.
+            with self.subTest(argv), patch("builtins.input", side_effect=EOFError):
+                self.assertEqual(self.run_main(*argv), (1, "\n已取消。\n"))
 
 
 if __name__ == "__main__":

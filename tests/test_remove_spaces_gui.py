@@ -6,6 +6,7 @@ import gui_test_support as support
 
 try:
     import remove_spaces_gui as gui
+    from title_classifier import classify
 except ModuleNotFoundError:  # customtkinter comes from the script's own metadata.
     gui = None
 
@@ -67,7 +68,7 @@ class TextTests(unittest.TestCase):
 
     def test_body_after_a_title_on_its_line_loses_its_spaces(self):
         line = "第一章 初见 她推开门， 屋里 没有人。\n"
-        title = gui.classify([line.rstrip()])[0]
+        title = classify([line.rstrip()])[0]
         self.assertTrue(title.body)
 
         new, count = self.removed(line)

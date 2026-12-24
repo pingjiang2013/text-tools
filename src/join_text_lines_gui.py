@@ -20,6 +20,7 @@ from __future__ import annotations
 import sys
 
 import fix_text_linebreaks_gui
+import gui_panel
 
 TOOL = "linebreaks-simple"
 
@@ -32,9 +33,7 @@ class Panel(fix_text_linebreaks_gui.Panel):
 
 
 def main() -> int:
-    import text_tools_gui
-
-    return text_tools_gui.main(["--tool", TOOL, *sys.argv[1:]])
+    return gui_panel.launch(TOOL)
 
 
 if __name__ == "__main__":

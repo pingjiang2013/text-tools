@@ -7,7 +7,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from fix_text_linebreaks import (
-    INDENT,
     changed_groups,
     default_output_path,
     display_width,
@@ -18,6 +17,7 @@ from fix_text_linebreaks import (
     process_file,
     reflow_body_block,
 )
+from text_title_helpers import PARAGRAPH_INDENT as INDENT
 
 
 class FixTextLinebreaksTests(unittest.TestCase):
@@ -29,8 +29,8 @@ class FixTextLinebreaksTests(unittest.TestCase):
 
     def test_main_without_input_uses_shared_interactive_picker(self):
         with (
-            patch("fix_text_linebreaks.pick_txt_file", return_value="selected.txt") as picker,
-            patch("fix_text_linebreaks.os.path.isfile", return_value=True),
+            patch("util_common.pick_txt_file", return_value="selected.txt") as picker,
+            patch("util_common.os.path.isfile", return_value=True),
             patch("fix_text_linebreaks.process_file") as process_file,
         ):
             exit_code = main([])
@@ -818,6 +818,16 @@ class ProcessFileTests(unittest.TestCase):
             result,
             ["前面没有标点", "", "第一章　初见", "", "　　她推开门", "第二章　再会", "他来了。"],
         )
+
+    def test_simple_keeps_a_line_of_other_white_space_blank(self):
+        for blank in ("\xa0", "\u2003", "\x0b", "\x85"):
+            with self.subTest(blank):
+                self.assertEqual(
+                    fix_linebreaks(
+                        ["　　夜深了。\n", blank + "\n", "　　她推开门，\n", "走了。\n"], simple=True
+                    ),
+                    ["　　夜深了。", "", "　　她推开门，走了。"],
+                )
 
     def test_line_groups_cover_every_line_and_name_what_changed(self):
         lines = [

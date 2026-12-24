@@ -171,6 +171,17 @@ class OpenLineTests(support.WindowTestCase):
 
                 self.open_at_line.assert_called_once_with(self.input, expected)
 
+    def test_a_title_to_change_opens_at_its_line_too(self):
+        self.load(self.write("书.txt", "第一章\n正文。\n第二章\n正文。\n　　第三章\n正文。\n"))
+        self.app.show_tool("title-indent")
+        self.settle()
+        box = self.app.panels["title-indent"].changes_box
+        self.assertEqual(self.box(box), "5\t2 个全角空格 → 无缩进\t第三章")
+
+        self.double_click(box, 1)
+
+        self.open_at_line.assert_called_once_with(self.input, 5)
+
     def test_space_below_the_last_row_opens_nothing(self):
         self.load(self.input)
         box = self.panel.original_box
@@ -262,6 +273,48 @@ class SharedFileTests(support.WindowTestCase):
         self.assertIn("将替换 6 个汉字", self.status(self.panels["replace-han"]))
         self.assertIn("共 2 行", self.status(self.panels["remove-lines"]))
 
+    def test_every_tool_saves_what_it_showed(self):
+        # Even when something else has changed the file since it was read.
+        text = "第1章 甲\n\n正文 一，\n他说：\"好\n\"走。\n广告Ａ\n　第2章 乙\n正文二。\n"
+        self.app.confirm_overwrite = lambda path: True  # Two tools save to 书_fixed.txt.
+        for key, panel in self.panels.items():
+            if not panel.needs_file:
+                continue
+            with self.subTest(key):
+                self.app.show_tool(key)
+                self.settle()
+                self.write("书.txt", text)
+                if key == "remove-lines":
+                    panel.keyword.set("广告")
+                self.load(self.input)
+                panel.save()
+                self.settle()
+                output = panel.output_path.get()
+                parts = sorted(os.listdir(output)) if os.path.isdir(output) else [""]
+                paths = [os.path.join(output, part) if part else output for part in parts]
+                expected = [self.read_bytes(path) for path in paths]
+                for path in paths:
+                    os.remove(path)
+
+                self.write("书.txt", "别的内容。\n")
+                panel.save()
+                self.settle()
+
+                self.assertEqual([self.read_bytes(path) for path in paths], expected)
+
+    def test_an_error_in_the_window_itself_does_not_stop_it(self):
+        def broken(_result):
+            raise RuntimeError("坏了")
+
+        with patch.object(self.root, "report_callback_exception") as report:
+            self.app.run(lambda: None, "正在读取…", broken)
+            self.settle()
+        report.assert_called_once()
+
+        self.load(self.input)
+
+        self.assertIn("编码 UTF-8", self.status())
+
     def test_merge_hides_the_input_file(self):
         self.app.show_tool("merge")
         self.root.update()
@@ -296,6 +349,18 @@ class SharedFileTests(support.WindowTestCase):
 
         self.assertEqual(self.status(), "处理失败：拒绝访问")
         self.assertIsNone(self.app.document)
+
+    def test_a_failed_reread_leaves_no_old_summary(self):
+        self.load(self.input)
+        self.app.show_tool("quotes")
+        self.settle()
+
+        with patch.object(gui_panel, "read_document", side_effect=OSError("拒绝访问")):
+            self.app.load()
+            self.settle()
+
+        self.assertEqual(self.status(self.panels["quotes"]), "处理失败：拒绝访问")
+        self.assertEqual(self.status(self.panels["linebreaks"]), gui_panel.READY_MESSAGE)
 
     def test_choosing_an_encoding_rereads_a_read_file_only(self):
         with patch.object(gui_panel, "read_document") as read:

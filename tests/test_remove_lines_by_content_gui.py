@@ -37,12 +37,12 @@ class TextTests(unittest.TestCase):
         self.assertEqual(gui.preview_text([(2, "甲\r\n"), (9, "乙")]), "2\t甲\n9\t乙")
 
     def test_preview_text_clips_long_previews(self):
-        matches = [(n, "x\n") for n in range(1, gui.PREVIEW_LINES + 2)]
+        matches = [(n, "x\n") for n in range(1, gui_panel.PREVIEW_LINES + 2)]
 
         text = gui.preview_text(matches)
 
-        self.assertEqual(text.count("\t"), gui.PREVIEW_LINES)
-        self.assertIn(f"共 {gui.PREVIEW_LINES + 1} 行", text)
+        self.assertEqual(text.count("\t"), gui_panel.PREVIEW_LINES)
+        self.assertIn(f"共 {gui_panel.PREVIEW_LINES + 1} 行", text)
 
     def test_preview_text_clips_long_lines(self):
         text = gui.preview_text([(1, "x" * (gui_panel.PREVIEW_LINE_CHARS + 1))])
@@ -122,6 +122,17 @@ class WindowFlowTests(support.WindowTestCase):
         self.assertEqual(
             self.status(), f"已保存：{self.output}（删除 2 行，保留 3 行）"
         )
+
+    def test_a_new_keyword_takes_away_the_way_on_with_the_old_result(self):
+        self.load()
+        self.panel.keyword.set("广告")
+        self.panel.save()
+        self.settle()
+        self.assertTrue(self.continue_shown())
+
+        self.panel.keyword.set("保留")
+
+        self.assertFalse(self.continue_shown())
 
     def test_non_utf8_input_is_saved_as_utf8_without_losing_characters(self):
         body = "这是一段用来检测编码的中文内容。\n" * 40
@@ -235,17 +246,15 @@ class WindowFlowTests(support.WindowTestCase):
     def test_failed_save_is_reported_and_can_be_retried(self):
         self.load()
         self.panel.keyword.set("广告")
-        real_process = gui.core.process_file
 
-        with patch.object(gui.core, "process_file", side_effect=OSError("磁盘已满")):
+        with patch.object(gui, "write_lines", side_effect=OSError("磁盘已满")):
             self.panel.save()
             self.settle()
         self.assertEqual(self.status(), "处理失败：磁盘已满")
         self.assertEqual(self.save_state(), "normal")
 
-        with patch.object(gui.core, "process_file", real_process):
-            self.panel.save()
-            self.settle()
+        self.panel.save()
+        self.settle()
         self.assertTrue(os.path.exists(self.output))
 
 

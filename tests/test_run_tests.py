@@ -112,7 +112,8 @@ class RunTestsTests(unittest.TestCase):
         self.assertEqual(result, 0)
         pick_files.assert_called_once_with(
             [str(path) for path in test_files],
-            "请选择要运行的单元测试（回车=all）",
+            "请选择要运行的单元测试",
+            default_all=True,
         )
         run_modules.assert_called_once_with(["test_b"], verbose=False)
 

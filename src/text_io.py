@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Reading and writing the text files the tools work on.
+"""Reading and writing the text files the tools work on, line by line.
 
 Reading takes a UTF-16 or UTF-32 byte order mark at its word, and otherwise
-tries UTF-8 first, then chardet's guess (when chardet is installed) and GB18030, and marks the bytes no candidate can decode with U+FFFD instead
-of dropping them. Files are written as UTF-8, each line with its own ending.
+tries UTF-8 first. A file that isn't UTF-8, not even apart from a few damaged
+bytes, is read by chardet's guess (when chardet is installed) or as GB18030.
+Bytes the encoding can't decode are marked with U+FFFD instead of dropped.
+Files are written as UTF-8, each line with its own ending.
 """
 
 import codecs
@@ -24,9 +26,14 @@ WIDE_BOMS = (
     (codecs.BOM_UTF16_LE, "utf-16"),
     (codecs.BOM_UTF16_BE, "utf-16"),
 )
-# Byte orders named outright, which keep a byte order mark as U+FEFF.
-FIXED_ORDER_CODECS = ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
-# Text in a single-byte encoding breaks far more often than this as GB18030.
+# A byte order mark is no text, but only some codecs drop it: a file read as
+# utf-8 or utf-16-le, or one with two of them, still starts with this.
+BYTE_ORDER_MARK = "\ufeff"
+# A few bad bytes break a smaller share of a text's non-ASCII characters than
+# reading it in the wrong encoding does: other text breaks at a third of them or
+# more as UTF-8, and text in a single-byte encoding far more often than this as
+# GB18030.
+MAX_UTF8_ERROR_SHARE = 0.25
 MAX_GB18030_ERROR_SHARE = 0.1
 
 
@@ -80,12 +87,21 @@ def is_single_byte_encoding(encoding):
     return True
 
 
-def looks_like_damaged_gb18030(raw):
-    """Return whether raw is GB18030 text apart from a few bad bytes."""
-    text = raw.decode("gb18030", errors="replace")
+def looks_damaged(raw, encoding, max_error_share):
+    """Return whether raw is text in this encoding apart from a few bad bytes."""
+    text = raw.decode(encoding, errors="replace")
     non_ascii = sum(not char.isascii() for char in text)
     errors = text.count(REPLACEMENT_CHAR)
-    return non_ascii > 0 and errors / non_ascii <= MAX_GB18030_ERROR_SHARE
+    return non_ascii > 0 and errors / non_ascii <= max_error_share
+
+
+def is_utf8(raw):
+    """Return whether raw is UTF-8, a few bad bytes aside."""
+    try:
+        raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return looks_damaged(raw, "utf-8", MAX_UTF8_ERROR_SHARE)
+    return True
 
 
 def read_decoded(input_path, encoding=None):
@@ -96,26 +112,23 @@ def read_decoded(input_path, encoding=None):
     """
     with open(input_path, "rb") as f:
         raw = f.read()
-    if encoding:
-        candidates = [encoding]
-    elif wide_bom_encoding(raw):
-        candidates = [wide_bom_encoding(raw)]
+    named = encoding or wide_bom_encoding(raw)
+    if named:
+        candidates = [named]
     else:
         candidates = ["utf-8-sig"]
-        try:
-            raw.decode("utf-8-sig")
-        except UnicodeDecodeError:
+        if not is_utf8(raw):
             detected = detect_input_encoding(input_path)
             # A single-byte encoding accepts any bytes, so it would garble
             # damaged GB18030 without a single decoding error to warn about.
             if detected and not (
-                is_single_byte_encoding(detected) and looks_like_damaged_gb18030(raw)
+                is_single_byte_encoding(detected)
+                and looks_damaged(raw, "gb18030", MAX_GB18030_ERROR_SHARE)
             ):
                 candidates.append(detected)
             candidates.append("gb18030")
     text, used, replaced = decode_text(raw, candidates)
-    if used in FIXED_ORDER_CODECS and text.startswith("\ufeff"):
-        text = text[1:]
+    text = text.lstrip(BYTE_ORDER_MARK)
     print(f"读取: {input_path} (编码: {used})")
     if replaced:
         print(
@@ -126,15 +139,44 @@ def read_decoded(input_path, encoding=None):
 
 
 def read_text(input_path, encoding=None):
-    """Read a file as lines. Returns (lines, encoding, replaced_chars)."""
+    """Read a file as lines ending in LF. Returns (lines, encoding, replaced_chars)."""
     text, used, replaced = read_decoded(input_path, encoding)
-    # StringIO translates line endings the same way text-mode open() does.
-    return io.StringIO(text, newline=None).readlines(), used, replaced
+    return translated_lines(text), used, replaced
+
+
+def read_lines(input_path, encoding=None):
+    """Read a file as lines. Returns (lines, encoding, replaced_chars).
+
+    Each line keeps its own line ending, so a line written back unchanged is
+    the same as before. encoding=None detects it.
+    """
+    text, used, replaced = read_decoded(input_path, encoding)
+    return split_lines(text), used, replaced
 
 
 def split_lines(text):
     """Lines that keep their own LF, CRLF or CR."""
     return io.StringIO(text, newline="").readlines()
+
+
+def translated_lines(text):
+    """Lines that all end in LF, whatever they ended in, as from text-mode open()."""
+    return io.StringIO(text, newline=None).readlines()
+
+
+def without_ending(line):
+    """A line without its LF, CRLF or CR."""
+    return line.rstrip("\r\n")
+
+
+def line_ending(line):
+    """The LF, CRLF or CR a line ends in, "" when it has none."""
+    return line[len(without_ending(line)):]
+
+
+def is_blank(line):
+    """Whether a line holds nothing but white space."""
+    return not line.strip()
 
 
 def write_lines(path, lines):

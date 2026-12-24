@@ -29,34 +29,28 @@ import customtkinter as ctk
 
 import gui_panel
 import split_chapters as core
-from gui_common import (
-    ACCENT,
-    ACCENT_HOVER,
-    BORDER,
-    MUTED,
-    SUCCESS,
-    TEXT,
-    WARNING,
-    FormError,
-    entry,
-    form_label,
+from gui_common import SUCCESS, TEXT, entry, form_label
+from gui_panel import (
+    PreviewPanel,
+    checkbox,
+    check_input,
+    file_summary,
+    line_of_listed,
+    list_text,
+    listed_titles,
+    set_text,
+    typed_path,
 )
-from gui_panel import ToolPanel, clip_line, clip_rows, encoding_label, replaced_warning
-from text_io import split_lines
+from util_common import FormError
 
 TOOL = "split-chapters"
 
 
 def check_output_dir(input_path: str, output_dir: str) -> str:
     """The folder to write into. A bare name goes next to the input file."""
-    gui_panel.check_input(input_path)
-    if not output_dir.strip():
-        raise FormError("请选择输出文件夹")
-    path = os.path.join(os.path.dirname(input_path), output_dir.strip())
-    if os.path.exists(path) and not os.path.isdir(path):
-        raise FormError("输出路径是文件，请填写文件夹")
-    if not os.path.isdir(os.path.dirname(os.path.abspath(path))):
-        raise FormError("输出文件夹所在的文件夹不存在")
+    check_input(input_path)
+    path = typed_path(os.path.dirname(input_path), output_dir, "请选择输出文件夹")
+    core.check_output_dir(path)
     return path
 
 
@@ -71,7 +65,7 @@ def parse_per_file(text: str) -> int:
 
 
 def preview_summary(encoding: str, total: int, result: core.SplitResult) -> str:
-    summary = f"编码 {encoding_label(encoding)}，共 {total} 行"
+    summary = file_summary(encoding, total)
     if not result.parts:
         return f"{summary}，没有找到章节标题，无法拆分"
     return f"{summary}，找到 {result.chapters} 个章节，将拆分为 {len(result.parts)} 个文件"
@@ -80,40 +74,28 @@ def preview_summary(encoding: str, total: int, result: core.SplitResult) -> str:
 def files_text(lines: list, result: core.SplitResult) -> str:
     """Each file: the line it starts at, numbered from 1, and its name; then
     the chapter numbers left in the body."""
-    text = clip_rows([f"{part.start + 1}\t{name}" for part, name in zip(result.parts, result.names)])
-    if result.out_of_sequence:
-        text += "\n\n章节号不按顺序、没有拆分的行：\n" + clip_rows(
-            [f"{index + 1}\t{clip_line(lines[index]).strip()}" for index in result.out_of_sequence]
-        )
-    return text.lstrip("\n")
+    return list_text(
+        [f"{part.start + 1}\t{name}" for part, name in zip(result.parts, result.names)],
+        (
+            "章节号不按顺序、没有拆分的行",
+            listed_titles([(index + 1, lines[index]) for index in result.out_of_sequence]),
+        ),
+    )
 
 
-def split_text(text: str, numbered: bool = False, per_file: int = 1) -> tuple:
-    """(lines, result) for a document's text."""
-    lines = split_lines(text)
-    return lines, core.split_parts(lines, numbered, per_file)
-
-
-class Panel(ToolPanel):
+class Panel(PreviewPanel):
     key = TOOL
     title = "按章节拆分"
     description = "把一个文件按章节拆成多个文件，每个文件一章或几章"
+    working = "正在查找章节…"
+    default_output = staticmethod(core.default_output_dir)
 
-    def build(self) -> None:
-        self.lines: list | None = None
-        self.result: core.SplitResult | None = None
-        self.numbered = tk.BooleanVar(value=False)
-        self.per_file = tk.StringVar(value="1")
-
-        form = gui_panel.form_card(self)
-        form.grid(row=0, column=0, sticky="ew")
-        self.output_path = ctk.StringVar()
-        self.output_entry, self.output_button = gui_panel.path_row(
-            form, self.fonts, "输出文件夹", self.output_path, "浏览…", self.browse_output, 0
-        )
+    def build_form(self, form) -> None:
+        self.output_row(form, 0, "输出文件夹", "浏览…")
         form_label(form, self.fonts, "每个文件", 1)
         options = ctk.CTkFrame(form, fg_color="transparent")
         options.grid(row=1, column=1, columnspan=2, sticky="w", pady=(6, 14))
+        self.per_file = tk.StringVar(value="1")
         self.per_file_entry = entry(options, self.fonts, self.per_file, width=60)
         self.per_file_entry.pack(side="left")
         self.per_file_entry.bind("<Return>", lambda _event: self.refresh())
@@ -121,135 +103,77 @@ class Panel(ToolPanel):
         ctk.CTkLabel(options, text="章", font=self.fonts.body, text_color=TEXT).pack(
             side="left", padx=(6, 24)
         )
-        self.numbered_box = ctk.CTkCheckBox(
-            options,
-            text="编号行也算章节，如“2024 大事记”",
-            variable=self.numbered,
-            command=self.refresh,
-            font=self.fonts.body,
-            text_color=TEXT,
-            fg_color=ACCENT,
-            hover_color=ACCENT_HOVER,
-            border_color=BORDER,
-            checkbox_width=20,
-            checkbox_height=20,
-            border_width=2,
+        self.numbered = tk.BooleanVar(value=False)
+        self.numbered_box = checkbox(
+            options, self.fonts, "编号行也算章节，如“2024 大事记”", self.numbered, self.refresh
         )
         self.numbered_box.pack(side="left")
 
-        results = self.results_card(1)
-        results.grid_rowconfigure(2, weight=1)
-        ctk.CTkLabel(
-            results,
-            text="拆分出的文件（起始行号、文件名）",
-            font=self.fonts.body,
-            text_color=MUTED,
-            anchor="w",
-        ).grid(row=1, column=0, sticky="ew", padx=14)
-        self.files_box = gui_panel.textbox(results, self.fonts)
-        self.files_box.grid(row=2, column=0, sticky="nsew", padx=14, pady=(0, 14))
-        self.open_lines_from(self.files_box, gui_panel.line_of_listed)
-
-        actions = self.actions_row(2)
-        self.main_button = gui_panel.primary_button(actions, self.fonts, "保存", self.save)
-        self.main_button.pack(side="left")
-        self.shown_per_file = 1
-
-    def busy_widgets(self) -> list:
-        return [self.output_entry, self.output_button, self.per_file_entry, self.numbered_box]
-
-    def browse_output(self) -> None:
-        base = self.document.path if self.document else self.app.input_path.get()
-        current = os.path.join(os.path.dirname(base), self.output_path.get().strip())
-        chosen = filedialog.askdirectory(
+    def ask_output(self, current: str) -> str:
+        return filedialog.askdirectory(
             parent=self.winfo_toplevel(),
             initialdir=current if os.path.isdir(current) else os.path.dirname(current) or None,
         )
-        if chosen:
-            self.output_path.set(os.path.normpath(chosen))
 
-    def show_document(self, document) -> None:
-        super().show_document(document)
-        self.fill_output(document.path, str(core.default_output_dir(document.path)))
-        self.refresh()
+    def busy_widgets(self) -> list:
+        return [*super().busy_widgets(), self.per_file_entry, self.numbered_box]
 
-    def refresh_if_changed(self) -> None:
-        if self.per_file.get().strip() != str(self.shown_per_file):
-            self.refresh()
+    def options(self) -> tuple:
+        return self.numbered.get(), parse_per_file(self.per_file.get())
 
-    def refresh(self) -> None:
-        document = self.document
-        if document is None or self.app.busy:
-            return
+    def refresh_if_changed(self) -> bool:
+        """Make the preview again if it isn't the one for the number typed."""
         try:
-            per_file = parse_per_file(self.per_file.get())
-        except FormError as error:
-            self.clear()
-            self.set_status(error.args[0], WARNING)
-            return
-        numbered = self.numbered.get()
-        self.shown_per_file = per_file
-        self.clear()
-        self.hide_continue()
-        self.compute(
-            lambda: split_text(document.text, numbered, per_file), "正在查找章节…", self._show_preview
+            changed = self.options() != self.shown_options
+        except FormError:
+            changed = True
+        if changed:
+            self.refresh()
+        return changed
+
+    def make(self, document, numbered: bool, per_file: int) -> core.SplitResult:
+        return core.split_parts(document.lines, numbered, per_file)
+
+    def build_results(self, results) -> None:
+        [self.files_box] = self.text_boxes(
+            results, ("拆分出的文件（起始行号、文件名）", line_of_listed)
         )
 
-    def _show_preview(self, outcome) -> None:
-        self.lines, self.result = outcome
-        gui_panel.set_text(self.files_box, files_text(self.lines, self.result))
-        self.show_summary(preview_summary(self.document.encoding, len(self.lines), self.result))
-        self.update_action()
+    def fill_boxes(self, result: core.SplitResult) -> None:
+        set_text(self.files_box, files_text(self.document.lines, result))
 
-    def output_dir_target(self) -> str | None:
-        """The checked output folder, or None after showing why it can't be used."""
-        try:
-            path = check_output_dir(self.document.path, self.output_path.get())
-        except FormError as error:
-            self.set_status(error.args[0], WARNING)
-            return None
-        existing = core.existing_names(path, self.result.names)
-        if existing and not self.app.confirm_overwrite_files(path, len(existing)):
-            return None
-        return path
+    def summary(self, result: core.SplitResult) -> str:
+        return preview_summary(self.document.encoding, len(self.document.lines), result)
+
+    def save_text(self, result: core.SplitResult) -> str:
+        return f"拆分为 {len(result.parts)} 个文件并保存" if result.parts else ""
 
     def save(self) -> None:
-        lines, result = self.lines, self.result
-        if self.app.busy or not result or not result.parts:
-            return
-        path = self.output_dir_target()
-        if path is None:
-            return
-        self.app.run(lambda: core.write_parts(path, lines, result), "正在保存…",
-                     lambda paths: self._saved(path, paths))
+        # Pressing the button doesn't take the focus from the entry, so a number
+        # just typed is only applied here: show what it does before saving it.
+        if not self.refresh_if_changed():
+            super().save()
 
-    def _saved(self, path: str, paths: list) -> None:
-        message = f"已保存到：{path}（{len(paths)} 个文件）"
-        replaced = self.document.replaced if self.document else 0
-        if replaced:
-            self.set_status(f"{message}。{replaced_warning(replaced)}", WARNING)
-        else:
-            self.set_status(message, SUCCESS)
+    def check_target(self) -> str:
+        path = check_output_dir(self.document.path, self.output_path.get())
+        core.check_names(self.document.path, path, self.result.names)
+        return path
 
-    def clear(self) -> None:
-        self.lines = None
-        self.result = None
-        gui_panel.set_text(self.files_box, "")
-        self.update_action()
+    def confirm_target(self, path: str) -> bool:
+        existing = core.existing_names(path, self.result.names)
+        return not existing or self.app.confirm_overwrite_files(path, len(existing))
 
-    def update_action(self) -> None:
-        if self.result and self.result.parts and not self.app.busy:
-            gui_panel.set_primary(
-                self.main_button, True, f"拆分为 {len(self.result.parts)} 个文件并保存"
-            )
-        else:
-            gui_panel.set_primary(self.main_button, False, "保存")
+    def write(self, path: str, document, result: core.SplitResult) -> None:
+        core.write_parts(path, document.lines, result)
+
+    def show_saved(self, path: str, document, result: core.SplitResult) -> None:
+        # No 用结果继续: there is no one file to go on with.
+        message = f"已保存到：{path}（{len(result.parts)} 个文件）"
+        self.show_message(message, SUCCESS, document.replaced)
 
 
 def main() -> int:
-    import text_tools_gui
-
-    return text_tools_gui.main(["--tool", TOOL, *sys.argv[1:]])
+    return gui_panel.launch(TOOL)
 
 
 if __name__ == "__main__":

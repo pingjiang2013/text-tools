@@ -30,7 +30,6 @@ import gui_panel
 import merge_texts as core
 from gui_common import (
     ACCENT,
-    ACCENT_HOVER,
     BORDER,
     CARD,
     FIELD,
@@ -40,13 +39,24 @@ from gui_common import (
     TEXT,
     UI_FONT,
     WARNING,
+    entry,
+    form_label,
+    outline_button,
 )
-from gui_panel import TEXT_FILE_TYPES, FormError, ToolPanel, quietly
-from util_common import same_file
+from gui_panel import (
+    ToolPanel,
+    checkbox_row,
+    form_card,
+    path_row,
+    quietly,
+    replaced_warning,
+    set_primary,
+    size_text,
+    typed_path,
+)
+from util_common import FormError
 
 TOOL = "merge"
-DEFAULT_EXTENSION = ".txt"
-DEFAULT_OUTPUT_NAME = "merged.txt"
 # Shift and Control, plus Command on a Mac. That bit means Num Lock on Windows.
 SELECTION_MODIFIERS = 0x000D if sys.platform == "darwin" else 0x0005
 
@@ -68,20 +78,13 @@ def normalize_extension(text: str) -> str:
     extension = text.strip()
     if not extension.strip("."):
         raise FormError("请填写扩展名")
-    return extension if extension.startswith(".") else "." + extension
+    return core.dotted_extension(extension)
 
 
 def check_output(folder: str, names: list, output: str) -> str:
     """Return the path to write. A bare file name goes in the chosen folder."""
-    if not output.strip():
-        raise FormError("请选择输出文件")
-    path = os.path.join(folder, output.strip())
-    if os.path.isdir(path):
-        raise FormError("输出路径是文件夹，请填写文件名")
-    if not os.path.isdir(os.path.dirname(os.path.abspath(path))):
-        raise FormError("输出文件夹不存在")
-    if any(same_file(os.path.join(folder, name), path) for name in names):
-        raise FormError("输出文件不能是要合并的文件")
+    path = typed_path(folder, output, "请选择输出文件")
+    core.check_output(folder, names, path)
     return path
 
 
@@ -115,13 +118,7 @@ def remove_rows(rows: list, selected: list) -> list:
 
 
 def format_size(size: int) -> str:
-    if size < 0:
-        return "?"
-    if size < 1024:
-        return f"{size} B"
-    if size < 1024 * 1024:
-        return f"{size / 1024:.1f} KB"
-    return f"{size / (1024 * 1024):.1f} MB"
+    return "?" if size < 0 else size_text(size, "B")
 
 
 def read_rows(folder: str, names: list) -> list:
@@ -134,7 +131,7 @@ def merged_message(count: int, path: str, result: core.MergeResult, backup: bool
         tail = "原文件已备份为 .bak" if backup else "未备份"
         message += f"。其中 {result.converted} 个已改写为 UTF-8，{tail}"
     if result.replaced:
-        message += f"。有 {result.replaced} 处无法解码，已标记为 �，请确认编码是否正确"
+        message += f"。{replaced_warning(result.replaced)}"
     return message
 
 
@@ -142,57 +139,37 @@ class Panel(ToolPanel):
     key = TOOL
     title = "文本合并"
     description = "把文件夹中的文本文件按资源管理器的顺序合并成一个文件"
-    needs_file = False
 
     def build(self) -> None:
         self.rows: list = []
         self.scanned_folder = ""
         self.drag_index = None
         self.folder = tk.StringVar()
-        self.extension = tk.StringVar(value=DEFAULT_EXTENSION)
-        self.output_path = tk.StringVar()
+        self.extension = tk.StringVar(value=core.DEFAULT_EXTENSION)
         self.backup = tk.BooleanVar(value=True)
         fonts = self.fonts
 
-        form = gui_panel.form_card(self)
+        form = form_card(self)
         form.grid(row=0, column=0, sticky="ew")
 
-        self.folder_entry, self.folder_button = gui_panel.path_row(
+        self.folder_entry, self.folder_button = path_row(
             form, fonts, "文件夹", self.folder, "浏览…", self.browse_folder, 0
         )
         self.folder_entry.bind("<Return>", lambda _event: self.scan())
 
-        gui_panel.form_label(form, fonts, "扩展名", 1)
+        form_label(form, fonts, "扩展名", 1)
         extension_row = ctk.CTkFrame(form, fg_color="transparent")
         extension_row.grid(row=1, column=1, sticky="w", pady=(6, 6))
-        self.extension_entry = gui_panel.entry(
-            extension_row, fonts, self.extension, width=100
-        )
+        self.extension_entry = entry(extension_row, fonts, self.extension, width=100)
         self.extension_entry.pack(side="left")
         self.extension_entry.bind("<Return>", lambda _event: self.scan())
-        self.scan_button = gui_panel.outline_button(
-            extension_row, fonts, "重新扫描", self.scan, width=96
-        )
+        self.scan_button = outline_button(extension_row, fonts, "重新扫描", self.scan, width=96)
         self.scan_button.pack(side="left", padx=(10, 0))
 
-        self.output_entry, self.output_button = gui_panel.path_row(
-            form, fonts, "输出文件", self.output_path, "另存为…", self.browse_output, 2
+        self.output_row(form, 2)
+        self.backup_box = checkbox_row(
+            form, fonts, "合并时非 UTF-8 的源文件会被改写为 UTF-8，改写前备份为 .bak", self.backup, 3
         )
-
-        self.backup_box = ctk.CTkCheckBox(
-            form,
-            text="合并时非 UTF-8 的源文件会被改写为 UTF-8，改写前备份为 .bak",
-            variable=self.backup,
-            font=fonts.body,
-            text_color=TEXT,
-            fg_color=ACCENT,
-            hover_color=ACCENT_HOVER,
-            border_color=BORDER,
-            checkbox_width=20,
-            checkbox_height=20,
-            border_width=2,
-        )
-        self.backup_box.grid(row=3, column=1, columnspan=2, sticky="w", pady=(6, 14))
 
         files = self.results_card(1)
         files.grid_rowconfigure(1, weight=1)
@@ -201,22 +178,14 @@ class Panel(ToolPanel):
 
         buttons = ctk.CTkFrame(files, fg_color="transparent")
         buttons.grid(row=1, column=2, sticky="n", padx=14, pady=(0, 14))
-        self.up_button = gui_panel.outline_button(
-            buttons, fonts, "上移", lambda: self.move_selection(-1)
-        )
+        self.up_button = outline_button(buttons, fonts, "上移", lambda: self.move_selection(-1))
         self.up_button.pack(pady=(0, 8))
-        self.down_button = gui_panel.outline_button(
-            buttons, fonts, "下移", lambda: self.move_selection(1)
-        )
+        self.down_button = outline_button(buttons, fonts, "下移", lambda: self.move_selection(1))
         self.down_button.pack(pady=(0, 8))
-        self.remove_button = gui_panel.outline_button(
-            buttons, fonts, "移除", self.remove_selection
-        )
+        self.remove_button = outline_button(buttons, fonts, "移除", self.remove_selection)
         self.remove_button.pack()
 
-        actions = self.actions_row(2)
-        self.main_button = gui_panel.primary_button(actions, fonts, "合并", self.merge)
-        self.main_button.pack(side="left")
+        self.actions_row(2, "合并", self.merge)
 
         self.folder.trace_add("write", lambda *_: self._discard_list())
         self.extension.trace_add("write", lambda *_: self._discard_list())
@@ -302,12 +271,11 @@ class Panel(ToolPanel):
 
     def busy_widgets(self) -> list:
         return [
+            *super().busy_widgets(),
             self.folder_entry,
             self.folder_button,
             self.extension_entry,
             self.scan_button,
-            self.output_entry,
-            self.output_button,
             self.backup_box,
             self.up_button,
             self.down_button,
@@ -324,20 +292,8 @@ class Panel(ToolPanel):
             self.folder.set(os.path.normpath(chosen))
             self.scan()
 
-    def browse_output(self) -> None:
-        folder = self.folder.get()
-        current = os.path.join(folder, self.output_path.get().strip())
-        chosen = filedialog.asksaveasfilename(
-            parent=self.winfo_toplevel(),
-            filetypes=TEXT_FILE_TYPES,
-            defaultextension=".txt",
-            initialdir=os.path.dirname(current) or None,
-            initialfile=os.path.basename(current) or None,
-            # merge() asks instead, so a typed path gets the same question.
-            confirmoverwrite=False,
-        )
-        if chosen:
-            self.output_path.set(os.path.normpath(chosen))
+    def output_folder(self) -> str:
+        return self.folder.get()
 
     def scan(self) -> None:
         if self.app.busy:
@@ -351,7 +307,7 @@ class Panel(ToolPanel):
             self.set_status(error.args[0], WARNING)
             return
         if folder != self.scanned_folder or not self.output_path.get().strip():
-            self.output_path.set(os.path.join(folder, DEFAULT_OUTPUT_NAME))
+            self.output_path.set(os.path.join(folder, core.DEFAULT_OUTPUT_NAME))
         output = os.path.join(folder, self.output_path.get().strip())
 
         def work():
@@ -482,16 +438,12 @@ class Panel(ToolPanel):
         self.tree.selection_set([str(index) for index in selected])
 
     def update_action(self) -> None:
-        if self.rows and not self.app.busy:
-            gui_panel.set_primary(self.main_button, True, f"合并 {len(self.rows)} 个文件")
-        else:
-            gui_panel.set_primary(self.main_button, False, "合并")
+        ready = bool(self.rows) and not self.app.busy
+        set_primary(self.main_button, ready, f"合并 {len(self.rows)} 个文件" if ready else "合并")
 
 
 def main() -> int:
-    import text_tools_gui
-
-    return text_tools_gui.main(["--tool", TOOL, *sys.argv[1:]])
+    return gui_panel.launch(TOOL)
 
 
 if __name__ == "__main__":

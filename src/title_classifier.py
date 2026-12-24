@@ -48,7 +48,9 @@ from typing import NamedTuple
 from pattern_based_title_check import (
     BRACKETED_YEAR_RE,
     DOTTED_NUMBER_RE,
+    HALF_WIDTH_DIGITS,
     NAMED_NUMBER_RE,
+    PLAIN_NUMERALS,
     SPACED_NUMBER_RE,
     SPACED_TITLE_END,
     SPECIAL_TITLE_START_RE,
@@ -66,6 +68,7 @@ from pattern_based_title_check import (
     pattern_based_title_check,
     title_pattern,
 )
+from text_io import without_ending
 from text_title_helpers import (
     LEADING_WS,
     SENTENCE_END,
@@ -73,6 +76,7 @@ from text_title_helpers import (
     is_structural_title_line,
     is_title_line,
     keeps_whole_heading,
+    leading_indent,
 )
 
 CHAPTER = "chapter"
@@ -106,10 +110,9 @@ MIN_PARAGRAPH_LINE_SHARE = 0.5
 PROSE_MARKS = set("，。！？；,;")
 # A line holding any of these is a sentence, not a chapter name.
 TITLE_NAME_REJECT_CHARS = set("。，,！!？?；;、“”「」『』…")
-NUMERALS = "一二三四五六七八九十百千万\\d"
 # Numbers alone, such as a page number, a date or an ISBN, are no headings unless
 # bare_number_chapters finds that they number the book's chapters.
-BARE_NUMBER_RE = re.compile(rf"[{NUMERALS}\s.．、,，:：/\-]+")
+BARE_NUMBER_RE = re.compile(rf"[{PLAIN_NUMERALS}\s.．、,，:：/\-]+")
 BARE_CHAPTER_RE = re.compile("[0-9０-９]{1,3}")
 BARE_HAN_CHAPTER_RE = re.compile("[零〇一二三四五六七八九十百]{1,5}")  # To 九百九十九.
 # Square brackets round a number mark footnotes more often than chapters.
@@ -159,13 +162,7 @@ def is_wide(char):
 
 def display_width(text):
     """Return display width, treating CJK wide characters as width 2."""
-    return sum(
-        2
-        if unicodedata.east_asian_width(char) in ("W", "F")
-        or char in FULL_WIDTH_PUNCTUATION
-        else 1
-        for char in text
-    )
+    return sum(2 if is_wide(char) or char in FULL_WIDTH_PUNCTUATION else 1 for char in text)
 
 
 def has_leading_indent(line):
@@ -173,7 +170,7 @@ def has_leading_indent(line):
 
 
 def has_paragraph_indent(line):
-    indent = line[: len(line) - len(line.lstrip(LEADING_WS))]
+    indent = leading_indent(line)
     return bool(indent) and display_width(indent) <= MAX_PARAGRAPH_INDENT_WIDTH
 
 
@@ -522,9 +519,7 @@ def bare_number_chapters(lines, wrap_width):
         else:
             brackets = ""
         if BARE_CHAPTER_RE.fullmatch(text):
-            numbers[brackets, False].append(
-                (idx, text.translate({0xFF10 + i: 0x30 + i for i in range(10)}))
-            )
+            numbers[brackets, False].append((idx, text.translate(HALF_WIDTH_DIGITS)))
         elif BARE_HAN_CHAPTER_RE.fullmatch(text):
             numbers[brackets, True].append((idx, text))
     for found in numbers.values():
@@ -727,3 +722,21 @@ def classify(lines):
             continue
         prev_was_title = False
     return titles
+
+
+def find_titles(lines, kinds=None):
+    """(the Titles of these kinds in order, the indexes of chapter titles out of sequence).
+
+    lines may have line endings. kinds=None takes every kind; a chapter number
+    out of sequence is body text whatever the kinds are.
+    """
+    titles = []
+    rejected = []
+    for title in classify([without_ending(line) for line in lines]):
+        if title is None:
+            continue
+        if title.kind == OUT_OF_SEQUENCE:
+            rejected.append(title.first)
+        elif kinds is None or title.kind in kinds:
+            titles.append(title)
+    return titles, rejected

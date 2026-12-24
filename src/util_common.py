@@ -3,7 +3,10 @@
 util_common.py
 ===============
 跨脚本共用的交互式输入助手（ask_text/ask_dir/list_candidate_files/pick_file/pick_txt_file/pick_files/ask_yes_no），
-判断两个路径是否同一文件的 same_file，argparse 用的 positive_int，
+判断两个路径是否同一文件的 same_file，检查输出路径的 check_output_path/check_output_file
+（路径不能用时抛出 FormError），
+处理单个文件的命令行工具共用的参数（add_input_arguments/add_output_argument/positive_int）
+和运行方式（run_file_tool/run_reporting_errors/print_out_of_sequence），
 以及让控制台输出 UTF-8 的 configure_console。
 """
 import argparse
@@ -13,6 +16,17 @@ import sys
 
 
 # ================= 交互式输入 =================
+def _input_unquoted(prompt):
+    """读一行输入，去掉首尾空格，以及粘贴的路径两端可能带的引号。"""
+    return input(prompt).strip().strip('"').strip("'")
+
+
+def _number(text):
+    """text 是编号时返回整数，否则返回 None。"""
+    # isdecimal, not isdigit: that also takes ² and ❶, which int() refuses.
+    return int(text) if text.isdecimal() else None
+
+
 def ask_text(prompt, default=None, validator=None):
     """Read text with an optional default and validator.
 
@@ -22,7 +36,7 @@ def ask_text(prompt, default=None, validator=None):
     """
     shown_default = "留空" if default is None else str(default)
     while True:
-        raw = input(f"{prompt}（回车={shown_default}）：").strip().strip('"').strip("'")
+        raw = _input_unquoted(f"{prompt}（回车={shown_default}）：")
         value = default if not raw else raw
         if validator is not None:
             error = validator(value)
@@ -59,7 +73,7 @@ def ask_dir(prompt, default="."):
         else:
             print("  （没有可进入的子目录）")
 
-        raw = input("输入编号进入，.. 返回上级，回车选择当前目录，或直接粘贴路径: ").strip().strip('"').strip("'")
+        raw = _input_unquoted("输入编号进入，.. 返回上级，回车选择当前目录，或直接粘贴路径: ")
         if not raw:
             return current
 
@@ -71,8 +85,8 @@ def ask_dir(prompt, default="."):
                 current = parent
             continue
 
-        if raw.isdigit():
-            index = int(raw)
+        index = _number(raw)
+        if index is not None:
             if 1 <= index <= len(names):
                 current = os.path.join(current, names[index - 1])
             else:
@@ -104,11 +118,10 @@ def pick_file(files, prompt, exclude=()):
         for i, f in enumerate(files, 1):
             mark = "  (已选)" if f in exclude else ""
             print(f"  [{i}] {os.path.basename(f)}{mark}")
-        choice = input("请输入编号: ").strip()
-        if not choice.isdigit():
+        idx = _number(input("请输入编号: ").strip())
+        if idx is None:
             print("  请输入数字编号。")
             continue
-        idx = int(choice)
         if idx < 1 or idx > len(files):
             print("  编号超出范围。")
             continue
@@ -209,8 +222,8 @@ def pick_files(
                 if start > end:
                     start, end = end, start
                 indexes = range(start, end + 1)
-            elif token.isdigit():
-                indexes = (int(token),)
+            elif _number(token) is not None:
+                indexes = (_number(token),)
             else:
                 valid = False
                 break
@@ -249,7 +262,75 @@ def same_file(first, second):
         return False
 
 
-# ================= 命令行参数 =================
+class FormError(ValueError):
+    """用户给出的路径或选项不能用；参数就是要显示的说明。"""
+
+
+def check_output_path(input_path, output_path):
+    """输出会覆盖输入文件时抛出 FormError。"""
+    if same_file(input_path, output_path):
+        raise FormError("输出路径不能与输入文件相同，以免覆盖原文件")
+
+
+def check_output_file(path):
+    """写不出这个文件时（它是文件夹，或所在的文件夹不存在）抛出 FormError。"""
+    if os.path.isdir(path):
+        raise FormError("输出路径是文件夹，请填写文件名")
+    if not os.path.isdir(os.path.dirname(os.path.abspath(path))):
+        raise FormError("输出文件夹不存在")
+
+
+# ================= 命令行工具 =================
+
+
+def add_input_arguments(parser):
+    """处理单个文件的工具都有的参数：输入文件（可省略）和它的编码。"""
+    parser.add_argument(
+        "input_txt", nargs="?", help="要处理的 TXT 文件；省略时浏览目录并选择文件"
+    )
+    parser.add_argument("--encoding", help="输入文件编码，例如 big5（默认自动检测）")
+
+
+def add_output_argument(parser, suffix):
+    """-o/--output；suffix 说明默认的输出文件名，如“_fixed 后缀”。"""
+    parser.add_argument(
+        "-o", "--output", help=f"输出 TXT 路径（默认使用 {suffix}）；已有文件会被覆盖"
+    )
+
+
+def run_reporting_errors(work):
+    """运行 work()，出错或被取消时打印原因而不是 traceback。
+
+    返回退出码：work 返回的退出码（None 算 0），出错或取消时为 1。
+    """
+    try:
+        return work() or 0
+    except (EOFError, KeyboardInterrupt):
+        print("\n已取消。", file=sys.stderr)
+    except (OSError, ValueError) as error:
+        print(f"处理失败: {error}", file=sys.stderr)
+    return 1
+
+
+def run_file_tool(input_path, work):
+    """对 input_path 运行 work(路径)；没有给出时先让用户选择一个文件。返回退出码。"""
+
+    def run():
+        path = input_path or pick_txt_file()
+        if path is None:
+            return 1
+        if not os.path.isfile(path):
+            print(f"找不到文件: {path}", file=sys.stderr)
+            return 1
+        return work(path)
+
+    return run_reporting_errors(run)
+
+
+def print_out_of_sequence(numbered_lines):
+    """提示因章节号不按顺序而当作正文的行；每项是（从 1 开始的行号, 该行）。"""
+    for number, line in numbered_lines:
+        print(f"注意：第 {number} 行“{line.strip()}”章节号不按顺序，当作正文", file=sys.stderr)
 
 
 def positive_int(value):

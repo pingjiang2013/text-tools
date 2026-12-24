@@ -63,6 +63,20 @@ class SplitTests(unittest.TestCase):
 
         self.assertEqual(sc.split_parts(lines).names, ["01 第一章 甲.txt", "02 后记.txt"])
 
+    def test_a_chapter_with_its_text_on_the_title_line_gets_its_own_file(self):
+        lines = lines_of(
+            "第一章 初见 她推开门，看见他站在窗前。\n"
+            "第二章 再见 他没有回头，只是摆了摆手。\n"
+            "第三章 归途 天亮的时候，她终于到了家。\n"
+        )
+
+        result = sc.split_parts(lines)
+
+        self.assertEqual(
+            result.names, ["01 第一章 初见.txt", "02 第二章 再见.txt", "03 第三章 归途.txt"]
+        )
+        self.assertEqual(texts(lines, result), lines)
+
     def test_chapter_numbers_out_of_sequence_are_not_split(self):
         lines = lines_of(
             "第一章 甲\n正文。\n\n第二章 乙\n正文。\n\n第九章\n\n第三章 丙\n正文。\n"
@@ -165,12 +179,29 @@ class ProcessFileTests(unittest.TestCase):
             self.process(self.input)
         self.assertFalse(os.path.exists(os.path.join(self.directory, "书_chapters")))
 
-    def test_output_must_be_a_folder(self):
+    def test_output_must_be_a_folder_that_exists_or_can_be_made(self):
         with open(self.input, "w", encoding="utf-8") as f:
             f.write(BOOK)
 
-        with self.assertRaises(ValueError):
-            self.process(self.input, self.input)
+        for output, message in (
+            (self.input, "输出路径是文件"),
+            (os.path.join(self.directory, "没有", "章节"), "输出文件夹所在的文件夹不存在"),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                self.process(self.input, output)
+        self.assertEqual(os.listdir(self.directory), [os.path.basename(self.input)])
+
+    def test_a_part_never_overwrites_the_input(self):
+        source = os.path.join(self.directory, "02 第二章 再见.txt")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write(BOOK)
+
+        with self.assertRaisesRegex(ValueError, "“02 第二章 再见.txt”会覆盖输入文件"):
+            self.process(source, self.directory)
+
+        self.assertEqual(os.listdir(self.directory), ["02 第二章 再见.txt"])
+        with open(source, encoding="utf-8") as f:
+            self.assertEqual(f.read(), BOOK)
 
     def test_main_takes_the_options(self):
         with open(self.input, "w", encoding="utf-8") as f:

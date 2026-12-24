@@ -6,34 +6,36 @@ import gui_test_support as support
 
 try:
     import normalize_quotes_gui as gui
+    from text_io import split_lines
 except ModuleNotFoundError:  # customtkinter comes from the script's own metadata.
     gui = None
 
 
 @unittest.skipIf(gui is None, support.SKIP_REASON)
 class TextTests(unittest.TestCase):
+    def normalized(self, text, style="curly"):
+        return gui.core.normalize_quotes(split_lines(text), style)
+
     def test_summary(self):
-        total, result = gui.normalize_text("“好”\n")
         self.assertEqual(
-            gui.preview_summary("utf-8-sig", total, result), "编码 UTF-8，共 1 行，没有需要统一的引号"
+            gui.preview_summary("utf-8-sig", 1, self.normalized("“好”\n")),
+            "编码 UTF-8，共 1 行，没有需要统一的引号",
         )
-        total, result = gui.normalize_text('说："好\n"\n他说："走\n')
         self.assertEqual(
-            gui.preview_summary("gb18030", total, result),
+            gui.preview_summary("gb18030", 3, self.normalized('说："好\n"\n他说："走\n')),
             "编码 gb18030，共 3 行，将移回 1 处引号，将统一 2 个引号，1 行无法确定、保持原样",
         )
 
     def test_lists_number_lines_from_one(self):
-        total, result = gui.normalize_text('甲\n说："好\n"\n乙\n他说："走\n')
+        result = self.normalized('甲\n说："好\n"\n乙\n他说："走\n')
 
-        self.assertEqual(total, 5)
-        self.assertEqual(gui.changes_text(result), "2\t说：“好”\n3\t")
-        self.assertEqual(gui.unresolved_text(result), '5\t他说："走')
+        self.assertEqual(gui.lines_text(result, gui.touched_lines(result)), "2\t说：“好”\n3\t")
+        self.assertEqual(gui.lines_text(result, result.unresolved), '5\t他说："走')
 
     def test_corner_style(self):
-        _, result = gui.normalize_text('"好"\n', "corner")
+        result = self.normalized('"好"\n', "corner")
 
-        self.assertEqual(gui.changes_text(result), "1\t「好」")
+        self.assertEqual(gui.lines_text(result, gui.touched_lines(result)), "1\t「好」")
 
 
 class WindowFlowTests(support.WindowTestCase):

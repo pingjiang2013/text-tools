@@ -88,6 +88,20 @@ class TextTests(unittest.TestCase):
             "x" * gui_panel.PREVIEW_LINE_CHARS + "……",
         )
 
+    def test_rows_of_a_list_are_read_back_as_lines_of_the_file(self):
+        row = gui_panel.listed(12, "　　第一章 初见\r\n")
+
+        self.assertEqual(row, "12\t　　第一章 初见")
+        self.assertEqual(gui_panel.line_of_listed(1, row), 12)
+
+    def test_list_text_heads_only_the_notes_that_have_rows(self):
+        self.assertEqual(
+            gui_panel.list_text(["1\t甲"], ("没有", []), ("另外", ["2\t乙", "3\t丙"])),
+            "1\t甲\n\n另外：\n2\t乙\n3\t丙",
+        )
+        self.assertEqual(gui_panel.list_text([], ("另外", ["2\t乙"])), "另外：\n2\t乙")
+        self.assertEqual(gui_panel.list_text([]), "")
+
     def test_encoding_label(self):
         self.assertEqual(gui_panel.encoding_label("utf-8-sig"), "UTF-8")
         self.assertEqual(gui_panel.encoding_label("gb18030"), "gb18030")
@@ -110,6 +124,7 @@ class TextTests(unittest.TestCase):
                 document = gui_panel.read_document(path)
 
         self.assertEqual(document.text, text)
+        self.assertEqual(document.lines, ["这是一段用来检测编码的中文内容。\r\n"] * 40)
         self.assertNotEqual(document.encoding, "utf-8-sig")
         self.assertEqual(document.replaced, 0)
         self.assertEqual(printed.getvalue(), "")

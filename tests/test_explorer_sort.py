@@ -54,6 +54,13 @@ EXPLORER_ORDER = [
 
 
 class ExplorerSortTests(unittest.TestCase):
+    def test_a_digit_that_is_no_number_sorts_like_a_letter(self):
+        names = ["❶.txt", "2.txt", "1.txt"]
+
+        names.sort(key=explorer_sort._emulated_explorer_key)
+
+        self.assertEqual(names, ["1.txt", "2.txt", "❶.txt"])
+
     def test_emulated_key_matches_windows_order(self):
         names = sorted(EXPLORER_ORDER, reverse=True)
 

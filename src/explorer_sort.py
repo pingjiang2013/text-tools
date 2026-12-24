@@ -50,7 +50,7 @@ def _emulated_explorer_key(name):
     )
     primary = [
         # 数值相同时前导零多的在前：01 < 1
-        (1, int(token), -len(token)) if token[0].isdigit() else _char_rank(token)
+        (1, int(token), -len(token)) if token.isdecimal() else _char_rank(token)
         for token in re.findall(r"\d+|.", kept, re.DOTALL)
     ]
     return primary, len(folded) - len(kept), name.casefold(), name

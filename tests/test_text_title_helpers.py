@@ -9,10 +9,18 @@ from text_title_helpers import (
     is_structural_title_line,
     is_title_line,
     keeps_whole_heading,
+    leading_indent,
 )
 
 
 class TextTitleHelpersTests(unittest.TestCase):
+    def test_leading_indent(self):
+        self.assertEqual(leading_indent("　　第一章\r\n"), "　　")
+        self.assertEqual(leading_indent(" \t第一章"), " \t")
+        self.assertEqual(leading_indent("第一章\n"), "")
+        self.assertEqual(leading_indent("　\n"), "　")
+        self.assertEqual(leading_indent("\n"), "")
+
     def test_markdown_title(self):
         self.assertTrue(is_markdown_title("  ## 第二章  "))
         self.assertFalse(is_markdown_title("##"))

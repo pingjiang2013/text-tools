@@ -13,7 +13,6 @@
 双击 run_tests.command（Mac）或 run_tests.cmd（Windows）即用 Python 3.13 运行全部测试。
 """
 import argparse
-import builtins
 import sys
 import unittest
 from pathlib import Path
@@ -77,26 +76,9 @@ def _print_test_list(test_files):
 
 
 def _interactive_modules(test_files):
-    original_input = builtins.input
-    first_input = True
-
-    def input_with_default(message):
-        nonlocal first_input
-        value = original_input(message)
-        if first_input:
-            first_input = False
-            if not value.strip():
-                return "all"
-        return value
-
-    builtins.input = input_with_default
-    try:
-        selected = pick_files(
-            [str(path) for path in test_files],
-            "请选择要运行的单元测试（回车=all）",
-        )
-    finally:
-        builtins.input = original_input
+    selected = pick_files(
+        [str(path) for path in test_files], "请选择要运行的单元测试", default_all=True
+    )
     return [Path(path).stem for path in selected]
 
 

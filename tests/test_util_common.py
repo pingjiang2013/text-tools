@@ -4,7 +4,7 @@ import io
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -128,6 +128,27 @@ class UtilCommonTests(unittest.TestCase):
         self.assertEqual(result, ["two.py"])
         self.assertEqual(input_mock.call_count, 2)
 
+    def test_digits_that_are_no_numbers_are_asked_for_again(self):
+        files = ["one.txt", "two.txt"]
+        for digit in ("²", "❷"):
+            with self.subTest(digit), redirect_stdout(io.StringIO()):
+                with patch("builtins.input", side_effect=[digit, "2"]):
+                    self.assertEqual(util_common.pick_file(files, "选择文件"), "two.txt")
+                with patch("builtins.input", side_effect=[digit, "2"]):
+                    self.assertEqual(util_common.pick_files(files, "选择文件"), ["two.txt"])
+
+    def test_ask_dir_takes_a_number_or_a_path(self):
+        with tempfile.TemporaryDirectory() as temp_dir, redirect_stdout(io.StringIO()) as out:
+            folder = Path(temp_dir, "书")
+            folder.mkdir()
+
+            with patch("builtins.input", side_effect=["²", "1", ""]):
+                self.assertEqual(util_common.ask_dir("选择目录", temp_dir), str(folder))
+            with patch("builtins.input", side_effect=[f'"{folder}"']):
+                self.assertEqual(util_common.ask_dir("选择目录"), str(folder))
+
+        self.assertIn("找不到目录: ²", out.getvalue())
+
 
 class SameFileTests(unittest.TestCase):
     def test_same_spelling_counts_even_when_missing(self):
@@ -152,6 +173,56 @@ class SameFileTests(unittest.TestCase):
             except OSError:
                 self.skipTest("symbolic links are not available")
             self.assertTrue(util_common.same_file(target, link))
+
+    def test_an_output_over_the_input_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "不能与输入文件相同"):
+            util_common.check_output_path("书.txt", "./书.txt")
+        util_common.check_output_path("书.txt", "书_fixed.txt")
+
+
+class RunFileToolTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name, "书.txt")
+        self.path.write_text("正文\n", encoding="utf-8")
+
+    def run_tool(self, path, work):
+        with redirect_stderr(io.StringIO()) as stderr:
+            code = util_common.run_file_tool(path, work)
+        return code, stderr.getvalue()
+
+    def test_the_work_gets_the_path_and_may_choose_the_exit_code(self):
+        seen = []
+
+        self.assertEqual(self.run_tool(str(self.path), seen.append), (0, ""))
+        self.assertEqual(self.run_tool(str(self.path), lambda path: 3), (3, ""))
+        self.assertEqual(seen, [str(self.path)])
+
+    def test_without_a_path_the_user_picks_one(self):
+        for picked, called in ((str(self.path), [str(self.path)]), (None, [])):
+            seen = []
+            with self.subTest(picked), patch("util_common.pick_txt_file", return_value=picked):
+                self.assertEqual(self.run_tool(None, seen.append)[0], 0 if picked else 1)
+            self.assertEqual(seen, called)
+
+    def test_a_missing_file_is_reported(self):
+        code, error = self.run_tool(str(self.path) + "x", self.fail)
+
+        self.assertEqual((code, error), (1, f"找不到文件: {self.path}x\n"))
+
+    def test_errors_are_reported_without_a_traceback(self):
+        for error in (OSError("磁盘已满"), ValueError("坏了")):
+            def work(_path):
+                raise error
+
+            with self.subTest(error):
+                self.assertEqual(self.run_tool(str(self.path), work), (1, f"处理失败: {error}\n"))
+
+    def test_cancelling_is_no_error(self):
+        for stop in (KeyboardInterrupt, EOFError):
+            with self.subTest(stop), patch("util_common.pick_txt_file", side_effect=stop):
+                self.assertEqual(self.run_tool(None, self.fail), (1, "\n已取消。\n"))
 
 
 class PickTxtFileTests(unittest.TestCase):

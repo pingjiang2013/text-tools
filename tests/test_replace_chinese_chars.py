@@ -118,7 +118,7 @@ class ProcessFileTests(unittest.TestCase):
     def test_rejects_writing_over_the_input(self):
         self.source.write_text("中", encoding="utf-8")
 
-        with self.assertRaisesRegex(ValueError, "不同文件"):
+        with self.assertRaisesRegex(ValueError, "不能与输入文件相同"):
             self.process(str(self.source), str(self.source))
         self.assertEqual(self.source.read_text(encoding="utf-8"), "中")
 

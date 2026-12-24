@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
-from normalize_body_indent import FULL_WIDTH_INDENT, indent_body, main
+from normalize_body_indent import indent_body, main
+from text_title_helpers import PARAGRAPH_INDENT
 
 
 class NormalizeBodyIndentTests(unittest.TestCase):
@@ -33,7 +34,7 @@ class NormalizeBodyIndentTests(unittest.TestCase):
                 "\n",
                 "书名\n",
                 "\n",
-                FULL_WIDTH_INDENT + "这是正文。\n",
+                PARAGRAPH_INDENT + "这是正文。\n",
             ],
         )
         self.assertEqual((result.body, result.titles_changed), (1, 1))
@@ -85,7 +86,7 @@ class NormalizeBodyIndentTests(unittest.TestCase):
 
         result = indent_body(lines)
 
-        self.assertEqual(result.lines, ["\n", FULL_WIDTH_INDENT + "第一回合开始\n", "\n"])
+        self.assertEqual(result.lines, ["\n", PARAGRAPH_INDENT + "第一回合开始\n", "\n"])
         self.assertEqual((result.body, result.titles), (1, []))
 
     def test_chapter_name_on_the_next_line_stays_a_title(self):
@@ -102,7 +103,7 @@ class NormalizeBodyIndentTests(unittest.TestCase):
 
         result = indent_body(lines)
 
-        self.assertEqual(result.lines[2], FULL_WIDTH_INDENT + "第九章\n")
+        self.assertEqual(result.lines[2], PARAGRAPH_INDENT + "第九章\n")
         self.assertEqual(len(result.titles), 2)
         self.assertEqual(result.out_of_sequence, [(3, "第九章\n")])
 
@@ -116,7 +117,7 @@ class NormalizeBodyIndentTests(unittest.TestCase):
 
         result = indent_body(lines)
 
-        self.assertEqual(result.lines[1], FULL_WIDTH_INDENT + "桌上摊着书\n")
+        self.assertEqual(result.lines[1], PARAGRAPH_INDENT + "桌上摊着书\n")
         self.assertEqual(result.titles, [])
 
     def test_every_indent_becomes_two_full_width_spaces_and_endings_stay(self):
@@ -167,6 +168,18 @@ class CommandLineTests(unittest.TestCase):
         )
         self.assertIn("第 3 行“第九章”章节号不按顺序，当作正文", stderr.getvalue())
         self.assertIn("已规范正文 3 行（改动 2 行）；保留标题 2 行，其中 1 行调整了空格，以及空行。", stdout.getvalue())
+
+    def test_named_encoding_is_used(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "书.txt")
+            with open(source, "wb") as f:
+                f.write("內文。\n".encode("big5"))
+
+            with redirect_stdout(io.StringIO()):
+                code = main([source, "--encoding", "big5"])
+
+            with open(os.path.join(folder, "书_indented.txt"), encoding="utf-8") as f:
+                self.assertEqual((code, f.read()), (0, "　　內文。\n"))
 
     def test_refuses_to_overwrite_the_input(self):
         with tempfile.TemporaryDirectory() as folder:

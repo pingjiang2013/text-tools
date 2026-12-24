@@ -16,6 +16,7 @@ from title_classifier import (
     STRUCTURAL,
     classify,
     classify_text,
+    find_titles,
     lines_are_paragraphs,
 )
 
@@ -276,6 +277,26 @@ class ClassifyTests(unittest.TestCase):
         self.assertIsNone(classify_text("Chapter ２ was the hardest to write."))
         lines = ["PART ONE", "Chapter 1", "Text.", "Chapter 2", "Text.", "PART TWO", "Chapter 1", "Text."]
         self.assertNotIn(OUT_OF_SEQUENCE, kinds(lines).values())
+
+
+class FindTitlesTests(unittest.TestCase):
+    LINES = [
+        "作者：张三\r\n", "第一章\r\n", "初见\r\n", "\r\n", "　　她推开门，屋里没有人。\r\n", "第九章\r\n",
+        "第二章 再见\r\n", "　　他走了。",
+    ]
+
+    def found(self, *kinds):
+        titles, rejected = find_titles(self.LINES, *kinds)
+        return [(title.kind, title.first, title.last, title.text) for title in titles], rejected
+
+    def test_only_the_kinds_asked_for_are_found(self):
+        chapters = [(CHAPTER, 1, 2, "第一章　初见"), (CHAPTER, 6, 6, "第二章　再见")]
+
+        self.assertEqual(self.found({CHAPTER}), (chapters, [5]))
+        self.assertEqual(self.found(), ([(STRUCTURAL, 0, 0, "作者：张三"), *chapters], [5]))
+
+    def test_a_number_out_of_sequence_is_never_a_title(self):
+        self.assertEqual(self.found({OUT_OF_SEQUENCE}), ([], [5]))
 
 
 class NamedVolumeTests(unittest.TestCase):

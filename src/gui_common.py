@@ -38,10 +38,6 @@ else:
 TEXT_FILE_TYPES = [("文本文件", "*.txt"), ("所有文件", "*")]
 
 
-class FormError(ValueError):
-    """The inputs can't be used. The argument is the message to show."""
-
-
 class Fonts:
     """The windows' fonts. Fonts need a Tk root, so make this after it."""
 

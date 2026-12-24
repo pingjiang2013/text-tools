@@ -20,15 +20,17 @@ modified.
 from __future__ import annotations
 
 import sys
-import tkinter as tk
-
-import customtkinter as ctk
 
 import gui_panel
 import title_spacing as core
-from gui_common import ACCENT, ACCENT_HOVER, BORDER, TEXT
-from gui_panel import ToolPanel, clip_lines, encoding_label, titles_text
-from text_io import split_lines, write_lines
+from gui_panel import (
+    TitlesPanel,
+    clip_lines,
+    file_summary,
+    line_of_listed,
+    set_text,
+    titles_text,
+)
 
 TOOL = "title-spacing"
 
@@ -36,9 +38,7 @@ TOOL = "title-spacing"
 def preview_summary(
     encoding: str, total: int, titles: int, added: int, out_of_sequence: int = 0
 ) -> str:
-    summary = f"编码 {encoding_label(encoding)}，共 {total} 行"
-    if out_of_sequence:
-        summary += f"，{out_of_sequence} 个章节号不按顺序，当作正文"
+    summary = file_summary(encoding, total, out_of_sequence)
     if not titles:
         return f"{summary}，没有找到章节标题"
     if not added:
@@ -46,128 +46,45 @@ def preview_summary(
     return f"{summary}，找到 {titles} 个章节标题，将添加 {added} 个空行"
 
 
-def space_titles(text: str, numbered: bool = False) -> tuple:
-    """(line count, spacing result) for a document's text."""
-    lines = split_lines(text)
-    return len(lines), core.add_title_spacing(lines, numbered)
-
-
-class Panel(ToolPanel):
+class Panel(TitlesPanel):
     key = TOOL
     title = "标题前后空行"
     description = "在每个章节标题的上方和下方各加一个空行，已有的空行不会重复"
+    default_output = staticmethod(core.default_output_path)
 
-    def build(self) -> None:
-        self.result: core.SpacingResult | None = None
-        self.numbered = tk.BooleanVar(value=False)
+    def make(self, document, numbered: bool) -> core.SpacingResult:
+        return core.add_title_spacing(document.lines, numbered)
 
-        form = gui_panel.form_card(self)
-        form.grid(row=0, column=0, sticky="ew")
-        self.output_row(form, 0)
-        self.numbered_box = ctk.CTkCheckBox(
-            form,
-            text="编号行也算标题，如“2024 大事记”",
-            variable=self.numbered,
-            command=self.refresh,
-            font=self.fonts.body,
-            text_color=TEXT,
-            fg_color=ACCENT,
-            hover_color=ACCENT_HOVER,
-            border_color=BORDER,
-            checkbox_width=20,
-            checkbox_height=20,
-            border_width=2,
-        )
-        self.numbered_box.grid(row=1, column=1, columnspan=2, sticky="w", pady=(6, 14))
-
-        results = self.results_card(1)
-        results.grid_columnconfigure(0, weight=2, uniform="panes")
-        results.grid_columnconfigure(1, weight=3, uniform="panes")
-        results.grid_rowconfigure(2, weight=1)
-        self.titles_box = gui_panel.pane(results, self.fonts, "找到的章节标题（行号和内容）", 0)
-        self.open_lines_from(self.titles_box, gui_panel.line_of_listed)
-        self.spaced_box = gui_panel.pane(results, self.fonts, "添加空行后", 1)
-
-        actions = self.actions_row(2)
-        self.main_button = gui_panel.primary_button(actions, self.fonts, "保存", self.save)
-        self.main_button.pack(side="left")
-
-    def busy_widgets(self) -> list:
-        return [self.output_entry, self.output_button, self.numbered_box]
-
-    def show_document(self, document) -> None:
-        super().show_document(document)
-        self.fill_output(document.path, core.default_output_path(document.path))
-        self.refresh()
-
-    def refresh(self) -> None:
-        document = self.document
-        if document is None or self.app.busy:
-            return
-        numbered = self.numbered.get()
-        self.clear()
-        self.hide_continue()
-        self.compute(
-            lambda: space_titles(document.text, numbered), "正在查找章节标题…", self._show_preview
+    def build_results(self, results) -> None:
+        self.titles_box, self.spaced_box = self.text_boxes(
+            results,
+            ("找到的章节标题（行号和内容）", line_of_listed),
+            ("添加空行后", None),
+            weights=(2, 3),
         )
 
-    def _show_preview(self, outcome) -> None:
-        total, result = outcome
-        self.result = result
-        gui_panel.set_text(self.titles_box, titles_text(result.titles, result.out_of_sequence))
-        gui_panel.set_text(self.spaced_box, clip_lines(result.lines))
-        self.show_summary(
-            preview_summary(
-                self.document.encoding,
-                total,
-                len(result.titles),
-                result.added,
-                len(result.out_of_sequence),
-            )
-        )
-        self.update_action()
+    def fill_boxes(self, result: core.SpacingResult) -> None:
+        set_text(self.titles_box, titles_text(result.titles, result.out_of_sequence))
+        set_text(self.spaced_box, clip_lines(result.lines))
 
-    def save(self) -> None:
-        result = self.result
-        if self.app.busy or not result or not result.added:
-            return
-        path = self.output_target()
-        if path is None:
-            return
-
-        def work():
-            write_lines(path, result.lines)
-            return path
-
-        self.app.run(work, "正在保存…", lambda path: self._saved(path, result))
-
-    def _saved(self, path: str, result: core.SpacingResult) -> None:
-        replaced = self.document.replaced if self.document else 0
-        self.show_saved(
-            f"已保存：{path}（{len(result.titles)} 个章节标题，添加 {result.added} 个空行）",
-            path,
-            replaced,
+    def summary(self, result: core.SpacingResult) -> str:
+        return preview_summary(
+            self.document.encoding,
+            len(self.document.lines),
+            len(result.titles),
+            result.added,
+            len(result.out_of_sequence),
         )
 
-    def clear(self) -> None:
-        self.result = None
-        gui_panel.set_text(self.titles_box, "")
-        gui_panel.set_text(self.spaced_box, "")
-        self.update_action()
+    def save_text(self, result: core.SpacingResult) -> str:
+        return f"添加 {result.added} 个空行并保存" if result.added else ""
 
-    def update_action(self) -> None:
-        if self.result and self.result.added and not self.app.busy:
-            gui_panel.set_primary(
-                self.main_button, True, f"添加 {self.result.added} 个空行并保存"
-            )
-        else:
-            gui_panel.set_primary(self.main_button, False, "保存")
+    def saved_note(self, result: core.SpacingResult) -> str:
+        return f"{len(result.titles)} 个章节标题，添加 {result.added} 个空行"
 
 
 def main() -> int:
-    import text_tools_gui
-
-    return text_tools_gui.main(["--tool", TOOL, *sys.argv[1:]])
+    return gui_panel.launch(TOOL)
 
 
 if __name__ == "__main__":

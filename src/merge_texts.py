@@ -8,8 +8,9 @@ merge_texts.py  ——  把某个目录中的文本文件按文件名顺序合�
 
 默认行为：仅 .txt（--ext 可覆盖）；资源管理器顺序；文件内容之间插入一个空行；
 输出统一使用各源文件中最常见的换行符（CRLF / LF / CR，持平时取先出现的）；
-输出到 <目录>/merged.txt（--out 可覆盖）。合并前会把各源文件原地转成 UTF-8（无 BOM），
-非 UTF-8 文件转换前先备份为 <文件名>.bak（--no-backup 可关闭备份）。
+输出到 <目录>/merged.txt（--out 可覆盖），这个文件自己不会被合并进去。
+合并前会把各源文件原地转成 UTF-8（无 BOM），非 UTF-8 文件转换前先备份为
+<文件名>.bak（--no-backup 可关闭备份）。
 
 用法：
   python merge_texts.py                                  # 交互向导
@@ -22,11 +23,24 @@ import argparse
 import os
 import re
 import sys
+from collections import Counter
 from typing import NamedTuple
 
 from explorer_sort import explorer_sort_key
-from text_io import read_decoded
-from util_common import ask_dir, ask_text, ask_yes_no, configure_console
+from text_io import read_decoded, write_lines
+from util_common import (
+    FormError,
+    ask_dir,
+    ask_text,
+    ask_yes_no,
+    check_output_file,
+    configure_console,
+    run_reporting_errors,
+    same_file,
+)
+
+DEFAULT_EXTENSION = ".txt"
+DEFAULT_OUTPUT_NAME = "merged.txt"
 
 
 def _runtime_directory():
@@ -36,10 +50,14 @@ def _runtime_directory():
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def dotted_extension(ext):
+    """给扩展名补上开头的点：txt → .txt。"""
+    return ext if ext.startswith(".") else "." + ext
+
+
 def list_text_files(directory, ext, out_path=None):
     """列目录、按扩展名（大小写不敏感）过滤、按资源管理器顺序排序；排除输出文件自身。"""
     ext = ext.lower()
-    out_abs = os.path.abspath(out_path) if out_path else None
     files = []
     for n in os.listdir(directory):
         full = os.path.join(directory, n)
@@ -47,11 +65,18 @@ def list_text_files(directory, ext, out_path=None):
             continue
         if not n.lower().endswith(ext):
             continue
-        if out_abs and os.path.abspath(full) == out_abs:
+        if out_path and same_file(full, out_path):
             continue  # 避免把输出文件自己也合并进去
         files.append(n)
     files.sort(key=explorer_sort_key)
     return files
+
+
+def check_output(directory, files, out_path):
+    """输出文件写不了，或会覆盖要合并的文件时，抛出 FormError。"""
+    check_output_file(out_path)
+    if any(same_file(os.path.join(directory, n), out_path) for n in files):
+        raise FormError("输出文件不能是要合并的文件")
 
 
 class MergeResult(NamedTuple):
@@ -61,20 +86,19 @@ class MergeResult(NamedTuple):
 
 def _to_utf8(path, backup=True):
     """把文件原地转成 UTF-8（无 BOM）后返回其文本。
-    已是无 BOM 的合法 UTF-8 则不改动文件；其它编码（含 GBK、UTF-8-SIG 等）会就地改写，
+    已是无 BOM 的 UTF-8 则不改动文件；其它编码（含 GBK、UTF-8-SIG 等）会就地改写，
     改写前把原始字节备份成 <path>.bak（不匹配 .txt 过滤，不会被再次合并）。
-    无法解码的字节标记为 U+FFFD，不会被悄悄丢弃。
+    无法解码的字节在返回的文本中标记为 U+FFFD，不会被悄悄丢弃。
     返回 (文本内容, 是否发生了转换, 无法解码的字符数)。"""
     with open(path, "rb") as f:
         raw = f.read()
     text, encoding, replaced = read_decoded(path)
     if encoding == "utf-8-sig" and not raw.startswith(b"\xef\xbb\xbf"):
-        return text, False, 0
+        return text, False, replaced
     if backup:
         with open(path + ".bak", "wb") as f:
             f.write(raw)
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
+    write_lines(path, [text])
     return text, True, replaced
 
 
@@ -84,21 +108,11 @@ _EOL_NAMES = {"\r\n": "CRLF", "\n": "LF", "\r": "CR"}
 def dominant_line_ending(texts):
     """返回 texts 中最常见的换行符（"\r\n"、"\n" 或 "\r"）。
     次数持平时取最先出现的那种；没有任何换行时返回 "\n"。"""
-    counts = {}
+    counts = Counter()
     for text in texts:
-        crlf = text.count("\r\n")
-        found = {
-            "\r\n": crlf,
-            "\n": text.count("\n") - crlf,
-            "\r": text.count("\r") - crlf,
-        }
-        # 按本文件中首次出现的位置登记，保证持平时“先出现者优先”
-        for eol in sorted(found, key=lambda e: text.find(e) if found[e] else len(text)):
-            if found[eol]:
-                counts[eol] = counts.get(eol, 0) + found[eol]
-    if not counts:
-        return "\n"
-    return max(counts, key=counts.get)  # max 遇到持平时保留先登记的
+        counts.update(re.findall(r"\r\n|\r|\n", text))
+    # most_common 遇到持平时，先出现的在前。
+    return counts.most_common(1)[0][0] if counts else "\n"
 
 
 def normalize_line_endings(text, eol):
@@ -144,7 +158,7 @@ def _parse_order(spec, files):
             name = t
         elif t in stems:                    # 文件名主干（去扩展名），含数字文件名
             name = stems[t]
-        elif t.isdigit():                   # 退化为 1 基序号
+        elif t.isdecimal():                 # 退化为 1 基序号
             k = int(t)
             if not (1 <= k <= len(files)):
                 return None, f"❌ 序号超范围: {t}（应为 1–{len(files)}）"
@@ -201,7 +215,9 @@ def reorder_loop(directory, files):
 def merge(directory, files, out_path, backup=True):
     """先把各源文件原地转成 UTF-8，再按给定顺序合并，内容间插入一个空行。
     输出统一使用各源文件中最常见的换行符（源文件本身的换行不改动）。
+    输出路径不可用时抛出 FormError，此时还没有改动任何文件。
     返回 MergeResult。"""
+    check_output(directory, files, out_path)
     chunks = []
     n_conv = 0
     n_replaced = 0
@@ -216,9 +232,7 @@ def merge(directory, files, out_path, backup=True):
     chunks = [normalize_line_endings(text, eol) for text in chunks]
     chunks = [text if text.endswith(eol) else text + eol for text in chunks]
     # 文件内容之间插入一个空行（即再加一个换行），首尾不额外加
-    content = eol.join(chunks)
-    with open(out_path, "w", encoding="utf-8", newline="") as f:
-        f.write(content)
+    write_lines(out_path, [eol.join(chunks)])
     print(f"\n✅ 已合并 {len(files)} 个文件 → {os.path.abspath(out_path)}")
     print(f"   换行符统一为 {_EOL_NAMES[eol]}")
     if n_conv:
@@ -237,10 +251,9 @@ def _interactive():
 交互式向导（直接回车使用默认值）
 """)
     d = ask_dir("请选择要合并的文本目录", default=".")
-    ext = ask_text("扩展名过滤", default=".txt")
-    if not ext.startswith("."):
-        ext = "." + ext
-    files = list_text_files(d, ext)
+    ext = dotted_extension(ask_text("扩展名过滤", default=DEFAULT_EXTENSION))
+    default_out = os.path.join(d, DEFAULT_OUTPUT_NAME)
+    files = list_text_files(d, ext, default_out)
     if not files:
         print(f"❌ 目录中没有 {ext} 文件: {os.path.abspath(d)}")
         return None
@@ -248,8 +261,15 @@ def _interactive():
     if not files:
         print("已取消。")
         return None
-    default_out = os.path.join(d, "merged.txt")
-    o = ask_text("输出路径", default=default_out)
+
+    def output_error(path):
+        try:
+            check_output(d, files, path)
+        except FormError as error:
+            return str(error)
+        return None
+
+    o = ask_text("输出路径", default=default_out, validator=output_error)
     bak = ask_yes_no("非 UTF-8 文件转换前备份为 *.bak？", default="y")
     return d, files, o, bak
 
@@ -258,8 +278,9 @@ def parse_args(argv=None):
     """Parse command-line arguments for non-interactive merging."""
     ap = argparse.ArgumentParser(description="按文件名顺序合并目录中的文本文件")
     ap.add_argument("--dir", required=True, help="目标目录")
-    ap.add_argument("--out", default="", help="输出文件（默认 <dir>/merged.txt）")
-    ap.add_argument("--ext", default=".txt", help="扩展名过滤（默认 .txt）")
+    ap.add_argument("--out", default="", help=f"输出文件（默认 <dir>/{DEFAULT_OUTPUT_NAME}）")
+    ap.add_argument("--ext", default=DEFAULT_EXTENSION,
+                    help=f"扩展名过滤（默认 {DEFAULT_EXTENSION}）")
     ap.add_argument("--order", default="", help="指定顺序：空格/逗号分隔的序号或文件名")
     ap.add_argument("-y", "--yes", action="store_true", help="跳过合并前确认，直接合并")
     ap.add_argument("--no-backup", action="store_true", dest="no_backup",
@@ -286,28 +307,25 @@ def confirm_or_reorder(directory, files):
     return files
 
 
-def main(argv=None):
-    configure_console()
-    os.chdir(_runtime_directory())
-
-    argv = sys.argv[1:] if argv is None else argv
-    if not argv:
-        res = _interactive()
-        if not res:
-            return 0
+def _merge_interactively():
+    """交互向导。返回退出码。"""
+    os.chdir(_runtime_directory())  # 双击运行时，从脚本所在的目录开始浏览。
+    res = _interactive()
+    if res:
         directory, files, out_path, backup = res
         merge(directory, files, out_path, backup=backup)
-        return 0
+    return 0
 
-    args = parse_args(argv)
 
+def _merge_from_arguments(args):
+    """按命令行参数合并。返回退出码。"""
     directory = args.dir
     if not os.path.isdir(directory):
         print(f"❌ 目录不存在: {directory}", file=sys.stderr)
         return 1
 
-    ext = args.ext if args.ext.startswith(".") else "." + args.ext
-    out_path = args.out or os.path.join(directory, "merged.txt")
+    ext = dotted_extension(args.ext)
+    out_path = args.out or os.path.join(directory, DEFAULT_OUTPUT_NAME)
 
     files = list_text_files(directory, ext, out_path)
     if not files:
@@ -333,6 +351,15 @@ def main(argv=None):
 
     merge(directory, files, out_path, backup=not args.no_backup)
     return 0
+
+
+def main(argv=None):
+    configure_console()
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:
+        return run_reporting_errors(_merge_interactively)
+    args = parse_args(argv)
+    return run_reporting_errors(lambda: _merge_from_arguments(args))
 
 
 if __name__ == "__main__":

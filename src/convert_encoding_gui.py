@@ -16,13 +16,13 @@ mark and UTF-16, UTF-32 and UCS-2 in little-endian (LE) or big-endian (BE)
 order; ANSI (the system locale's code page, such as GBK on a Chinese system),
 GB18030, Big5 or Shift-JIS. UCS-2 is UTF-16 without surrogate pairs, so it
 holds only the characters up to U+FFFF. Notepad's "UTF-16 LE" is UTF-16 LE
-with a byte order mark. The text and its line endings are kept as they are. A character the chosen encoding can't hold is replaced by
-the closest one it can: ﬁ by fi, é by e, ￡ by £, € by EUR, and anything with
-no alternative, such as an emoji, by 〓 (? where there's no 〓). The preview
-lists every line with replacements and marks them, and the status says how
-many there are, before anything is saved.
-Nothing is written until Save is pressed, an existing output file needs
-confirming, and the input file is never modified.
+with a byte order mark. The text and its line endings are kept as they are. A
+character the chosen encoding can't hold is replaced by the closest one it
+can: ﬁ by fi, é by e, ￡ by £, € by EUR, and anything with no alternative, such
+as an emoji, by 〓 (? where there's no 〓). The preview lists every line with
+replacements and marks them, and the status says how many there are, before
+anything is saved. Nothing is written until Save is pressed, an existing output
+file needs confirming, and the input file is never modified.
 """
 
 from __future__ import annotations
@@ -36,8 +36,20 @@ from typing import NamedTuple
 import customtkinter as ctk
 
 import gui_panel
-from gui_common import BORDER, FIELD, HOVER, TEXT, WARNING
-from gui_panel import ToolPanel, clip_line, clip_lines, encoding_label
+from gui_common import HOVER, WARNING, form_label
+from gui_panel import (
+    PREVIEW_LINE_CHARS,
+    PREVIEW_LINES,
+    PreviewPanel,
+    clip_line,
+    clip_lines,
+    file_summary,
+    left_out,
+    line_of_original,
+    option_menu,
+    set_text,
+    size_text,
+)
 from text_io import split_lines, suffixed_path
 
 TOOL = "convert-encoding"
@@ -284,14 +296,6 @@ def default_output_path(input_path: str, label: str) -> str:
     return suffixed_path(input_path, f"_{TARGETS[label].suffix}")
 
 
-def size_text(size: int) -> str:
-    if size < 1024:
-        return f"{size} 字节"
-    if size < 1024 * 1024:
-        return f"{size / 1024:.1f} KB"
-    return f"{size / 1024 / 1024:.1f} MB"
-
-
 def show_char(char: str) -> str:
     if not char:
         return "（删除）"
@@ -308,7 +312,7 @@ def show_char(char: str) -> str:
 
 def substitution_text(subs, limit: int) -> str:
     """Pairs such as "😀→〓、€→EUR", the first limit of them."""
-    pairs = [f"{show_char(char)}→{show_char(alt) if alt else '（删除）'}" for char, alt in subs]
+    pairs = [f"{show_char(char)}→{show_char(alt)}" for char, alt in subs]
     text = "、".join(pairs[:limit])
     if len(pairs) > limit:
         text += f" 等 {len(pairs)} 种"
@@ -318,22 +322,18 @@ def substitution_text(subs, limit: int) -> str:
 def changed_lines_preview(changed: list):
     """The text of the changes pane, and the (row, start, end) to mark, rows from 1."""
     rows, marks = [], []
-    for line in changed[: gui_panel.PREVIEW_LINES]:
+    for line in changed[:PREVIEW_LINES]:
         rows.append(f"第 {line.number} 行：{substitution_text(line.subs, SUBS_SHOWN)}")
-        shown = clip_line(line.converted)
-        rows.append(f"    {shown}")
+        rows.append(f"    {clip_line(line.converted)}")
         for start, end in line.spans:
-            if end <= len(shown) and end > start:
+            if start < end <= PREVIEW_LINE_CHARS:  # The rest of the line isn't shown.
                 marks.append((len(rows), start + 4, end + 4))
-    text = "\n".join(rows)
-    if len(changed) > gui_panel.PREVIEW_LINES:
-        text += f"\n\n…… 仅列出前 {gui_panel.PREVIEW_LINES} 行，共 {len(changed)} 行"
-    return text, marks
+    return "\n".join(rows) + left_out(len(changed), "行", "列出"), marks
 
 
 def preview_summary(encoding: str, label: str, result: ConvertResult) -> str:
     summary = (
-        f"编码 {encoding_label(encoding)}，共 {len(result.lines)} 行，"
+        f"{file_summary(encoding, len(result.lines))}，"
         f"转为 {label} 后 {size_text(len(result.data))}"
     )
     if not result.changed:
@@ -350,103 +350,64 @@ def write_bytes(path: str, data: bytes) -> None:
         output.write(data)
 
 
-class Panel(ToolPanel):
+class Panel(PreviewPanel):
     key = TOOL
     title = "转换编码"
     description = "把文本另存为 UTF-8、UTF-16、UTF-32、UCS-2（可选 LE/BE、带或不带 BOM）、ANSI 等编码，内容和换行符不变"
+    working = "正在转换…"
 
-    def build(self) -> None:
-        self.result: ConvertResult | None = None
-        self.result_label = ""  # The target the result was made for.
-        self.suggested = ""  # The output path filled in for the input and target.
+    def build_form(self, form) -> None:
         self.target = tk.StringVar(value=DEFAULT_TARGET)
-
-        form = gui_panel.form_card(self)
-        form.grid(row=0, column=0, sticky="ew")
-        gui_panel.form_label(form, self.fonts, "转换为", 0)
-        self.target_menu = ctk.CTkOptionMenu(
-            form,
-            values=list(TARGETS),
-            variable=self.target,
-            command=lambda _label: self._target_changed(),
-            width=200,
-            height=34,
-            font=self.fonts.body,
-            dropdown_font=self.fonts.body,
-            fg_color=FIELD,
-            button_color=BORDER,
-            button_hover_color=HOVER,
-            text_color=TEXT,
+        form_label(form, self.fonts, "转换为", 0)
+        self.target_menu = option_menu(
+            form, self.fonts, list(TARGETS), self.target, 200, lambda _label: self._target_changed()
         )
         self.target_menu.grid(row=0, column=1, sticky="w", pady=(14, 6))
         self.output_row(form, 1)
         form.grid_rowconfigure(2, minsize=8)
 
-        results = self.results_card(1)
-        results.grid_columnconfigure((0, 1), weight=1, uniform="panes")
-        results.grid_rowconfigure(2, weight=1)
-        self.original_box = gui_panel.pane(results, self.fonts, "原文", 0)
-        self.open_lines_from(self.original_box, gui_panel.line_of_original)
-        self.changes_box = gui_panel.pane(
-            results, self.fonts, "替换的字符（转换后的行，替换处已标出）", 1
-        )
-
-        actions = self.actions_row(2)
-        self.main_button = gui_panel.primary_button(actions, self.fonts, "保存", self.save)
-        self.main_button.pack(side="left")
-
     def busy_widgets(self) -> list:
-        return [self.target_menu, self.output_entry, self.output_button]
-
-    def show_document(self, document) -> None:
-        super().show_document(document)
-        self.hide_continue()
-        self.suggested = default_output_path(document.path, self.target.get())
-        self.fill_output(document.path, self.suggested)
-        self.refresh()
+        return [*super().busy_widgets(), self.target_menu]
 
     def _target_changed(self) -> None:
-        if self.document is None:
-            return
-        self.hide_continue()
-        # Follow the target unless the user chose an output of their own.
-        if self.output_path.get().strip() in ("", self.suggested):
-            self.suggested = default_output_path(self.document.path, self.target.get())
-            self.output_path.set(self.suggested)
-        self.refresh()
+        if self.document is not None:
+            self.fill_output()  # The suggested name goes with the target.
+            self.refresh()
 
-    def refresh(self) -> None:
-        document = self.document
-        if document is None or self.app.busy:
-            return
-        self.clear()
-        label = self.target.get()
-        target = TARGETS[label]
-        self.compute(
-            lambda: convert(document.text, target),
-            "正在转换…",
-            lambda result: self._show_preview(label, result),
+    def options(self) -> tuple:
+        return (self.target.get(),)
+
+    @property
+    def shown_target(self) -> str:
+        """The label of the target the preview was made for."""
+        return self.shown_options[0]
+
+    def make(self, document, label: str) -> ConvertResult:
+        return convert(document.text, TARGETS[label])
+
+    def default_output(self, input_path: str) -> str:
+        return default_output_path(input_path, self.target.get())
+
+    def write(self, path: str, document, result: ConvertResult) -> None:
+        write_bytes(path, result.data)
+
+    def build_results(self, results) -> None:
+        self.original_box, self.changes_box = self.text_boxes(
+            results,
+            ("原文", line_of_original),
+            ("替换的字符（转换后的行，替换处已标出）", None),
         )
 
-    def _show_preview(self, label: str, result: ConvertResult) -> None:
-        self.result = result
-        self.result_label = label
-        gui_panel.set_text(self.original_box, clip_lines(result.lines))
+    def fill_boxes(self, result: ConvertResult) -> None:
+        set_text(self.original_box, clip_lines(result.lines))
         if result.changed:
             text, marks = changed_lines_preview(result.changed)
-            gui_panel.set_text(self.changes_box, text)
+            set_text(self.changes_box, text)
             self._mark(marks)
         else:
-            gui_panel.set_text(self.changes_box, f"没有需要替换的字符，全部都能用 {label} 保存")
-        summary = preview_summary(self.document.encoding, label, result)
-        if result.changed:
-            replaced = self.document.replaced
-            if replaced:
-                summary += f"。{gui_panel.replaced_warning(replaced)}"
-            self.set_status(summary, WARNING)
-        else:
-            self.show_summary(summary)
-        self.update_action()
+            set_text(
+                self.changes_box, f"没有需要替换的字符，全部都能用 {self.shown_target} 保存"
+            )
 
     def _mark(self, marks: list) -> None:
         dark = ctk.get_appearance_mode() == "Dark"
@@ -460,52 +421,39 @@ class Panel(ToolPanel):
         for row, start, end in marks:
             box.tag_add(MARK_TAG, f"{row}.{start}", f"{row}.{end}")
 
-    def save(self) -> None:
-        result, label = self.result, self.result_label
-        if self.app.busy or not result:
-            return
-        path = self.output_target()
-        if path is None:
-            return
+    def summary(self, result: ConvertResult) -> str:
+        return preview_summary(self.document.encoding, self.shown_target, result)
 
-        def work():
-            write_bytes(path, result.data)
-            return path
-
-        self.app.run(work, "正在保存…", lambda path: self._saved(path, label, result))
-
-    def _saved(self, path: str, label: str, result: ConvertResult) -> None:
-        message = f"已保存：{path}（{label}，{size_text(len(result.data))}"
+    def save_text(self, result: ConvertResult) -> str:
         if result.changed:
-            message += f"，替换了 {result.replaced_count} 个字符"
-        message += "）"
-        replaced = self.document.replaced if self.document else 0
-        self.show_saved(message, path, replaced, TARGETS[label].read_as)
-        if result.changed and not replaced:
-            self.set_status(message, WARNING)
+            return f"替换 {result.replaced_count} 个字符并保存"
+        return f"转为 {self.shown_target} 并保存"
 
-    def clear(self) -> None:
-        self.result = None
-        self.result_label = ""
-        gui_panel.set_text(self.original_box, "")
-        gui_panel.set_text(self.changes_box, "")
-        self.update_action()
+    def saved_note(self, result: ConvertResult) -> str:
+        note = f"{self.shown_target}，{size_text(len(result.data))}"
+        if result.changed:
+            note += f"，替换了 {result.replaced_count} 个字符"
+        return note
 
-    def update_action(self) -> None:
-        if self.result and not self.app.busy:
-            if self.result.changed:
-                text = f"替换 {self.result.replaced_count} 个字符并保存"
-            else:
-                text = f"转为 {self.result_label} 并保存"
-            gui_panel.set_primary(self.main_button, True, text)
-        else:
-            gui_panel.set_primary(self.main_button, False, "保存")
+    def saved_encoding(self) -> str:
+        return TARGETS[self.shown_target].read_as
+
+    def show_preview(self, result: ConvertResult, options: tuple) -> None:
+        super().show_preview(result, options)
+        self._warn_of_changes(result)
+
+    def show_saved(self, path: str, document, result: ConvertResult) -> None:
+        super().show_saved(path, document, result)
+        self._warn_of_changes(result)
+
+    def _warn_of_changes(self, result: ConvertResult) -> None:
+        """Make the status a warning when characters are replaced."""
+        if result.changed:
+            self.set_status(self.status(), WARNING)
 
 
 def main() -> int:
-    import text_tools_gui
-
-    return text_tools_gui.main(["--tool", TOOL, *sys.argv[1:]])
+    return gui_panel.launch(TOOL)
 
 
 if __name__ == "__main__":

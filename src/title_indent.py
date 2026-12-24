@@ -11,23 +11,32 @@ one that appears first; no indent at all is a convention like any other. Every
 title then gets that indent, including a chapter's name on the line after its
 number. Body text, line endings and anything after the indent are unchanged,
 and a chapter number that breaks the sequence stays body text, as in the other
-tools.
+tools. The input file is never modified.
 
 Usage examples:
     python title_indent.py input.txt
     python title_indent.py input.txt -o output.txt --numbered
+    python title_indent.py
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
 from typing import NamedTuple
 
-from text_io import read_decoded, split_lines, suffixed_path, write_lines
-from text_title_helpers import LEADING_WS
-from title_spacing import find_chapter_title_spans, is_blank
-from util_common import configure_console
+from text_io import is_blank, read_lines, suffixed_path, write_lines
+from text_title_helpers import leading_indent
+from title_spacing import find_chapter_title_spans
+from util_common import (
+    add_input_arguments,
+    add_output_argument,
+    check_output_path,
+    configure_console,
+    print_out_of_sequence,
+    run_file_tool,
+)
 
 OUTPUT_SUFFIX = "_title_indent"
 _WS_NAMES = {"　": "全角空格", " ": "半角空格", "\t": "制表符"}
@@ -43,14 +52,9 @@ class IndentResult(NamedTuple):
     # (line number from 1, line) for each chapter number left as body text
     # because it breaks the sequence.
     out_of_sequence: list
-    # (line number from 1, original line) for each title whose indent changes.
+    # (line number from 1, original line) for each title whose indent changes. Of a
+    # title on two lines, a number and its name, it is the first that changes.
     changed_titles: list
-
-
-def leading_indent(line: str) -> str:
-    """The run of half-width spaces, full-width spaces and tabs a line starts with."""
-    text = line.rstrip("\r\n")
-    return text[: len(text) - len(text.lstrip(LEADING_WS))]
 
 
 def describe_indent(indent: str) -> str:
@@ -68,14 +72,7 @@ def describe_indent(indent: str) -> str:
 
 def most_common_indent(indents: list) -> str:
     """The indent used most often; a tie goes to the one seen first."""
-    counts = {}
-    for indent in indents:
-        counts[indent] = counts.get(indent, 0) + 1
-    return max(counts, key=counts.get) if counts else ""
-
-
-def _reindent(line: str, indent: str) -> str:
-    return indent + line[len(leading_indent(line)):]
+    return Counter(indents).most_common(1)[0][0] if indents else ""
 
 
 def standardize_title_indent(lines: list, numbered: bool = False) -> IndentResult:
@@ -89,16 +86,15 @@ def standardize_title_indent(lines: list, numbered: bool = False) -> IndentResul
     for first, last in spans:
         if leading_indent(lines[first]) == indent:
             uses += 1
-        title_changed = False
-        for index in range(first, last + 1):
-            if is_blank(lines[index]):
-                continue
-            new = _reindent(lines[index], indent)
-            if new != lines[index]:
-                result[index] = new
-                title_changed = True
-        if title_changed:
-            changed_titles.append((first + 1, lines[first]))
+        changed = [
+            index
+            for index in range(first, last + 1)
+            if not is_blank(lines[index]) and leading_indent(lines[index]) != indent
+        ]
+        for index in changed:
+            result[index] = indent + lines[index][len(leading_indent(lines[index])):]
+        if changed:
+            changed_titles.append((changed[0] + 1, lines[changed[0]]))
     return IndentResult(
         result,
         indent,
@@ -118,23 +114,22 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="统一章节标题的缩进：采用原文中标题最常用的缩进（可以是不缩进）"
     )
-    parser.add_argument("input", help="输入文本文件")
-    parser.add_argument("-o", "--output", help=f"输出文件（默认 <输入>{OUTPUT_SUFFIX}.txt）")
+    add_input_arguments(parser)
+    add_output_argument(parser, f"{OUTPUT_SUFFIX} 后缀")
     parser.add_argument(
         "--numbered", action="store_true", help="编号行也算标题，如“2024 大事记”"
     )
     return parser.parse_args(argv)
 
 
-def main(argv=None) -> int:
-    configure_console()
-    args = parse_args(argv)
-    text, _, _ = read_decoded(args.input)
-    # Split only at LF, CRLF and CR, keeping each, as the 文本工具 window does.
-    lines = split_lines(text)
-    result = standardize_title_indent(lines, args.numbered)
-    for number, line in result.out_of_sequence:
-        print(f"注意：第 {number} 行“{line.strip()}”章节号不按顺序，当作正文", file=sys.stderr)
+def process_file(input_path, output_path=None, encoding=None, numbered=False) -> int:
+    """Write the text with its titles' indents changed, if any do. Returns the exit code."""
+    output_path = output_path or default_output_path(input_path)
+    check_output_path(input_path, output_path)
+
+    lines, _, _ = read_lines(input_path, encoding)
+    result = standardize_title_indent(lines, numbered)
+    print_out_of_sequence(result.out_of_sequence)
     if not result.titles:
         print("没有找到章节标题，未写出文件。")
         return 1
@@ -145,10 +140,18 @@ def main(argv=None) -> int:
     if not result.changed:
         print(f"{summary}，标题缩进已一致，未写出文件。")
         return 0
-    output = args.output or default_output_path(args.input)
-    write_lines(output, result.lines)
-    print(f"{summary}，已统一 {result.changed} 个标题 → {output}")
+    write_lines(output_path, result.lines)
+    print(f"{summary}，已统一 {result.changed} 个标题 → {output_path}")
     return 0
+
+
+def main(argv=None) -> int:
+    configure_console()
+    args = parse_args(argv)
+    return run_file_tool(
+        args.input_txt,
+        lambda path: process_file(path, args.output, args.encoding, args.numbered),
+    )
 
 
 if __name__ == "__main__":

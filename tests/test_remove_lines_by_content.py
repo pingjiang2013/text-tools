@@ -121,6 +121,36 @@ class RemoveLinesByContentTests(unittest.TestCase):
         self.assertEqual(exit_code, 1)
         self.assertIn("找不到文件", stderr.getvalue())
 
+    def test_main_reports_an_empty_keyword_and_cancelling_the_question(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "source.txt"
+            source.write_text("text\n", encoding="utf-8")
+            for argv, answer, message in (
+                (["-k", ""], None, "处理失败: 要匹配的内容不能为空"),
+                ([], EOFError, "已取消。"),
+            ):
+                stderr = io.StringIO()
+                with self.subTest(argv), redirect_stderr(stderr), \
+                        patch("builtins.input", side_effect=answer):
+                    self.assertEqual(remove_lines_by_content.main([str(source), *argv]), 1)
+                self.assertIn(message, stderr.getvalue())
+            self.assertEqual([path.name for path in Path(temp_dir).iterdir()], ["source.txt"])
+
+    def test_main_takes_an_encoding(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "source.txt"
+            source.write_bytes("這是\n刪除\n".encode("big5"))
+
+            with redirect_stdout(io.StringIO()):
+                code = remove_lines_by_content.main(
+                    [str(source), "-k", "刪除", "--encoding", "big5"]
+                )
+
+            self.assertEqual(code, 0)
+            self.assertEqual(
+                (Path(temp_dir) / "source_filtered.txt").read_text(encoding="utf-8"), "這是\n"
+            )
+
     def test_main_uses_default_output_path(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             source = Path(temp_dir) / "source.txt"

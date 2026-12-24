@@ -39,13 +39,18 @@ Run with ``uv run fix_text_linebreaks.py`` to get chardet, which is needed to
 recognise encodings other than UTF-8 and GB18030.
 """
 import argparse
-import os
 import sys
 import unicodedata
 from collections import namedtuple
 
-from text_io import read_text, suffixed_path, write_lines
-from text_title_helpers import CONTINUATION_END, LEADING_WS, SENTENCE_END
+from text_io import read_text, suffixed_path, without_ending, write_lines
+from text_title_helpers import (
+    CONTINUATION_END,
+    LEADING_WS,
+    PARAGRAPH_INDENT,
+    SENTENCE_END,
+    leading_indent,
+)
 from title_classifier import (
     LEAD_IN_PUNCTUATION,
     OUT_OF_SEQUENCE,
@@ -60,7 +65,13 @@ from title_classifier import (
     has_leading_indent,
     most_common_width,
 )
-from util_common import configure_console, pick_txt_file, same_file
+from util_common import (
+    add_input_arguments,
+    add_output_argument,
+    check_output_path,
+    configure_console,
+    run_file_tool,
+)
 
 
 OUTPUT_SUFFIX = "_fixed"
@@ -75,7 +86,6 @@ OPEN_TO_CLOSE = {
     "“": "”",
     "‘": "’",
 }
-INDENT = "　　"
 # A line opening with one of these after a line ending in a colon is the
 # speech that colon introduces, so it is joined to that line.
 OPENING_DOUBLE_QUOTES = set("“＂\"")
@@ -100,10 +110,6 @@ LineGroup = namedtuple("LineGroup", "first last output")
 
 def default_output_path(input_path, simple=False):
     return suffixed_path(input_path, SIMPLE_OUTPUT_SUFFIX if simple else OUTPUT_SUFFIX)
-
-
-def strip_line_break(line):
-    return line.rstrip("\r\n")
 
 
 def is_closing_punctuation_only(line):
@@ -156,7 +162,7 @@ def closes_open_straight_quote(open_quote, line):
 def make_paragraph(lines):
     """Join one paragraph's physical lines and apply the unified paragraph indent."""
     body = "".join(line.strip(LEADING_WS).strip() for line in lines)
-    return INDENT + body if body else ""
+    return PARAGRAPH_INDENT + body if body else ""
 
 
 def reflow_indent_block(lines):
@@ -176,13 +182,11 @@ def reflow_indent_block(lines):
             and not is_closing_punctuation_only(line)
         )
         if starts_new_paragraph:
-            if current:
-                paragraphs.append(make_paragraph(current))
-            current = [line]
+            paragraphs.append(make_paragraph(current))
+            current = []
             delimiter_stack = []
             straight_quotes = 0
-        else:
-            current.append(line)
+        current.append(line)
         update_delimiter_stack(delimiter_stack, line)
         straight_quotes += count_straight_quotes(line)
     if current:
@@ -349,16 +353,20 @@ def ends_with_final_punctuation(line):
 def join_unfinished_lines(lines):
     """Join each line without final punctuation to the line after it.
 
-    A paragraph keeps the indent of its first line, whatever that is.
+    A paragraph keeps the indent of its first line, whatever that is. A line
+    of other white space alone, such as a no-break space, stays blank between
+    two paragraphs and is dropped inside one.
     """
     paragraphs = []
     joining = False
     for line in lines:
+        text = content(line).strip()
         if joining:
-            paragraphs[-1] += content(line).strip()
+            paragraphs[-1] += text
         else:
             paragraphs.append(line.rstrip())
-        joining = not ends_with_final_punctuation(line)
+        if text:
+            joining = not ends_with_final_punctuation(line)
     return paragraphs
 
 
@@ -388,7 +396,7 @@ def chapters_left_in_body(lines):
     fix_linebreaks reflows these with the body text around them; reporting
     them is the same note txt-to-epub gives.
     """
-    clean_lines = [strip_line_break(line) for line in lines]
+    clean_lines = [without_ending(line) for line in lines]
     return [
         (idx + 1, content(clean_lines[idx]).strip())
         for idx in sorted(chapters_out_of_sequence(clean_lines))
@@ -459,7 +467,7 @@ def fix_line_groups(lines, simple=False):
     default when breaks_by_punctuation finds the text broken anywhere. In
     every mode a line ending in a colon takes a double-quoted line after it.
     """
-    clean_lines = [strip_line_break(line) for line in lines]
+    clean_lines = [without_ending(line) for line in lines]
     titles = classify(clean_lines)
     # LineGroups, and between them the body blocks: lists of (index, text).
     pieces = []
@@ -489,8 +497,7 @@ def fix_line_groups(lines, simple=False):
         if title.kind == STRUCTURAL:
             pieces.append(LineGroup(idx, idx, [line.rstrip()]))
             continue
-        leading = line[: len(line) - len(line.lstrip(LEADING_WS))]
-        pieces.append(LineGroup(idx, title.last, [leading + title.text]))
+        pieces.append(LineGroup(idx, title.last, [leading_indent(line) + title.text]))
         skip_until = title.last
         if title.body:
             body_block.append((idx, title.body))
@@ -522,10 +529,8 @@ def fix_line_groups(lines, simple=False):
 
 
 def process_file(input_path, output_path=None, encoding=None, simple=False):
-    if output_path is None:
-        output_path = default_output_path(input_path, simple)
-    if same_file(input_path, output_path):
-        raise ValueError("output path must be different from input path")
+    output_path = output_path or default_output_path(input_path, simple)
+    check_output_path(input_path, output_path)
 
     lines, used_encoding, replaced = read_text(input_path, encoding)
     fixed = fix_linebreaks(lines, simple)
@@ -540,16 +545,9 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="合并正文硬换行，同时保留标题、元数据和分隔符等结构行。"
     )
-    parser.add_argument(
-        "input_txt",
-        nargs="?",
-        help="要处理的 TXT 文件；省略时浏览目录并选择文件",
-    )
-    parser.add_argument(
-        "-o", "--output", help="输出 TXT 路径（默认使用 _fixed 后缀，--simple 时为 _joined）"
-    )
-    parser.add_argument(
-        "--encoding", help="输入文件编码，例如 big5（默认自动检测）"
+    add_input_arguments(parser)
+    add_output_argument(
+        parser, f"{OUTPUT_SUFFIX} 后缀，--simple 时为 {SIMPLE_OUTPUT_SUFFIX}"
     )
     parser.add_argument(
         "--simple",
@@ -562,22 +560,11 @@ def parse_args(argv=None):
 def main(argv=None):
     configure_console()
     args = parse_args(argv)
-    input_path = args.input_txt or pick_txt_file()
-    if input_path is None:
-        return 1
 
-    if not os.path.isfile(input_path):
-        print(f"找不到文件: {input_path}", file=sys.stderr)
-        return 1
+    def work(input_path):
+        process_file(input_path, args.output, encoding=args.encoding, simple=args.simple)
 
-    try:
-        process_file(
-            input_path, args.output, encoding=args.encoding, simple=args.simple
-        )
-    except Exception as exc:
-        print(f"处理失败: {exc}", file=sys.stderr)
-        return 1
-    return 0
+    return run_file_tool(args.input_txt, work)
 
 
 if __name__ == "__main__":

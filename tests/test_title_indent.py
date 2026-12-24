@@ -16,12 +16,6 @@ def lines_of(text):
 
 
 class IndentHelperTests(unittest.TestCase):
-    def test_leading_indent(self):
-        self.assertEqual(core.leading_indent("　　第一章\r\n"), "　　")
-        self.assertEqual(core.leading_indent(" \t第一章"), " \t")
-        self.assertEqual(core.leading_indent("第一章\n"), "")
-        self.assertEqual(core.leading_indent("\n"), "")
-
     def test_describe_indent(self):
         self.assertEqual(core.describe_indent(""), "无缩进")
         self.assertEqual(core.describe_indent(FW * 2), "2 个全角空格")
@@ -103,6 +97,18 @@ class StandardizeTests(unittest.TestCase):
         self.assertEqual(result.changed, 1)
         self.assertEqual([number for number, _ in result.titles], [1, 5, 9])
 
+    def test_a_title_whose_name_alone_changes_is_listed_by_its_name(self):
+        lines = lines_of(
+            "第一章 初见\n\n　　她推开门，屋里没有人。\n\n"
+            "第二章\n　　再见\n\n　　他走了，再也没有回来。\n\n"
+            "第三章 别离\n\n　　天亮了，雨也停了。\n"
+        )
+
+        result = core.standardize_title_indent(lines)
+
+        self.assertEqual(result.lines[4:6], ["第二章\n", "再见\n"])
+        self.assertEqual((result.changed, result.changed_titles), (1, [(6, "　　再见\n")]))
+
     def test_chapter_numbers_out_of_sequence_stay_body_text(self):
         lines = lines_of(
             "　　第一章\n正文。\n第九章\n　　第二章\n正文。\n　　第三章\n正文。\n"
@@ -178,6 +184,36 @@ class CommandLineTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("标题缩进已一致", out)
             self.assertFalse(os.path.exists(target))
+
+    def test_the_input_is_never_written_over(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir, "书.txt")
+            source.write_text("第一章\n正文。\n　　第二章\n正文。\n", encoding="utf-8")
+            before = source.read_bytes()
+
+            code, _, err = self.run_main([str(source), "-o", str(source)])
+
+            self.assertEqual((code, source.read_bytes()), (1, before))
+            self.assertIn("输出路径不能与输入文件相同", err)
+
+    def test_named_encoding_is_used(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir, "书.txt")
+            source.write_bytes("第一章\n內文。\n　　第二章\n內文。\n".encode("big5"))
+
+            code, _, _ = self.run_main([str(source), "--encoding", "big5"])
+
+            self.assertEqual(code, 0)
+            self.assertEqual(
+                Path(temp_dir, "书_title_indent.txt").read_text(encoding="utf-8"),
+                "第一章\n內文。\n第二章\n內文。\n",
+            )
+
+    def test_missing_file_is_reported(self):
+        code, _, err = self.run_main(["missing.txt"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("找不到文件", err)
 
     def test_no_titles_is_an_error(self):
         with tempfile.TemporaryDirectory() as temp_dir:

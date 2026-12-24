@@ -24,8 +24,8 @@ import sys
 from typing import NamedTuple
 
 import gui_panel
-from gui_panel import ToolPanel, clip_lines, encoding_label
-from text_io import split_lines, suffixed_path, write_lines
+from gui_panel import PreviewPanel, clip_lines, file_summary, line_of_original, set_text
+from text_io import split_lines, suffixed_path
 
 TOOL = "fullwidth"
 OUTPUT_SUFFIX = "_halfwidth"
@@ -62,94 +62,46 @@ def default_output_path(input_path: str) -> str:
 
 
 def preview_summary(encoding: str, total: int, count: int) -> str:
-    summary = f"编码 {encoding_label(encoding)}，共 {total} 行"
+    summary = file_summary(encoding, total)
     if not count:
         return f"{summary}，没有全角数字或字母"
     return f"{summary}，将转换 {count} 个全角数字或字母"
 
 
-class Panel(ToolPanel):
+class Panel(PreviewPanel):
     key = TOOL
     title = "全角转半角"
     description = "把全角数字和英文字母转换为半角，标点、全角空格和换行不变"
+    working = "正在查找全角数字和字母…"
+    default_output = staticmethod(default_output_path)
 
-    def build(self) -> None:
-        self.result: HalfwidthResult | None = None
+    def make(self, document) -> HalfwidthResult:
+        return convert(document.text)
 
-        form = gui_panel.form_card(self)
-        form.grid(row=0, column=0, sticky="ew")
-        self.output_row(form, 0)
-        form.grid_rowconfigure(1, minsize=8)
+    def output_lines(self, result: HalfwidthResult) -> list:
+        return result.converted
 
-        results = self.results_card(1)
-        results.grid_columnconfigure((0, 1), weight=1, uniform="panes")
-        results.grid_rowconfigure(2, weight=1)
-        self.original_box = gui_panel.pane(results, self.fonts, "原文", 0)
-        self.open_lines_from(self.original_box, gui_panel.line_of_original)
-        self.converted_box = gui_panel.pane(results, self.fonts, "转换后", 1)
-
-        actions = self.actions_row(2)
-        self.main_button = gui_panel.primary_button(actions, self.fonts, "保存", self.save)
-        self.main_button.pack(side="left")
-
-    def busy_widgets(self) -> list:
-        return [self.output_entry, self.output_button]
-
-    def show_document(self, document) -> None:
-        super().show_document(document)
-        self.clear()
-        self.hide_continue()
-        self.fill_output(document.path, default_output_path(document.path))
-        self.compute(
-            lambda: convert(document.text), "正在查找全角数字和字母…", self._show_preview
+    def build_results(self, results) -> None:
+        self.original_box, self.converted_box = self.text_boxes(
+            results, ("原文", line_of_original), ("转换后", None)
         )
 
-    def _show_preview(self, result: HalfwidthResult) -> None:
-        self.result = result
-        gui_panel.set_text(self.original_box, clip_lines(result.lines))
-        gui_panel.set_text(self.converted_box, clip_lines(result.converted))
-        self.show_summary(
-            preview_summary(self.document.encoding, len(result.lines), result.count)
-        )
-        self.update_action()
+    def fill_boxes(self, result: HalfwidthResult) -> None:
+        set_text(self.original_box, clip_lines(result.lines))
+        set_text(self.converted_box, clip_lines(result.converted))
 
-    def save(self) -> None:
-        result = self.result
-        if self.app.busy or not result or not result.count:
-            return
-        path = self.output_target()
-        if path is None:
-            return
+    def summary(self, result: HalfwidthResult) -> str:
+        return preview_summary(self.document.encoding, len(result.lines), result.count)
 
-        def work():
-            write_lines(path, result.converted)
-            return path
+    def save_text(self, result: HalfwidthResult) -> str:
+        return f"转换 {result.count} 个字符并保存" if result.count else ""
 
-        self.app.run(work, "正在保存…", lambda path: self._saved(path, result))
-
-    def _saved(self, path: str, result: HalfwidthResult) -> None:
-        replaced = self.document.replaced if self.document else 0
-        self.show_saved(f"已保存：{path}（转换 {result.count} 个字符）", path, replaced)
-
-    def clear(self) -> None:
-        self.result = None
-        gui_panel.set_text(self.original_box, "")
-        gui_panel.set_text(self.converted_box, "")
-        self.update_action()
-
-    def update_action(self) -> None:
-        if self.result and self.result.count and not self.app.busy:
-            gui_panel.set_primary(
-                self.main_button, True, f"转换 {self.result.count} 个字符并保存"
-            )
-        else:
-            gui_panel.set_primary(self.main_button, False, "保存")
+    def saved_note(self, result: HalfwidthResult) -> str:
+        return f"转换 {result.count} 个字符"
 
 
 def main() -> int:
-    import text_tools_gui
-
-    return text_tools_gui.main(["--tool", TOOL, *sys.argv[1:]])
+    return gui_panel.launch(TOOL)
 
 
 if __name__ == "__main__":

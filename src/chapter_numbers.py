@@ -30,9 +30,9 @@ from pattern_based_title_check import (
     numbered_unit,
     parse_number,
 )
-from text_io import suffixed_path
+from text_io import suffixed_path, without_ending
 from text_title_helpers import LEADING_WS, TITLE_SEPARATOR
-from title_classifier import CHAPTER, CHAPTER_WITH_BODY, OUT_OF_SEQUENCE, classify
+from title_classifier import CHAPTER, CHAPTER_WITH_BODY, find_titles
 
 OUTPUT_SUFFIX = "_chapters"
 CHAPTER_UNITS = {"章", "chapter"}
@@ -183,15 +183,10 @@ def _fitting(headings: list, before: int | None, after: int | None, carried: int
 
 def find_chapters(lines: list) -> tuple:
     """(chapter Headings, indexes of the numbered headings that aren't chapters)."""
-    titles = [t for t in classify([line.rstrip("\r\n") for line in lines]) if t is not None]
+    titles, left = find_titles(lines, (CHAPTER, CHAPTER_WITH_BODY))
     parts: list = [[]]  # The headings of each volume.
-    left = []
     for title in titles:
-        if title.kind not in (CHAPTER, CHAPTER_WITH_BODY):
-            if title.kind == OUT_OF_SEQUENCE:
-                left.append(title.first)
-            continue
-        line = lines[title.first].rstrip("\r\n")
+        line = without_ending(lines[title.first])
         if _is_volume(title.first, line):
             parts.append([])
             continue
@@ -226,7 +221,7 @@ def _usual_separator(lines: list, chapters: list) -> str:
     """The space the book most often puts between a chapter's number and name."""
     found = Counter()
     for heading in chapters:
-        rest = lines[heading.index].rstrip("\r\n")[heading.end:]
+        rest = without_ending(lines[heading.index])[heading.end:]
         space = rest[: len(rest) - len(rest.lstrip())]
         if space and space != rest:
             found[space] += 1

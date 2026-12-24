@@ -30,14 +30,32 @@ SPECIAL_TITLE_RE = re.compile(
 SPECIAL_TITLE_START_RE = re.compile(r"(?:" + SPECIAL_TITLE_RE.pattern + r")(?=$| |　)")
 # “第”字后的序号：中文数字（含大写和繁体）、阿拉伯数字（含全角）。
 CHAPTER_NUMERALS = "0-9０-９零〇○一二三四五六七八九十百千万萬两兩壹贰貳叁參肆伍陆陸柒捌玖拾佰仟"
+# 不带“第”的序号，如“三、”“3 个人去了”“二十章”。
+PLAIN_NUMERALS = "一二三四五六七八九十百千万\\d"
+# A number after a unit, as in 卷三 or 卷一百零八. 零, 〇 and 两 are book-reader's.
+UNIT_FIRST_NUMERALS = "零〇两" + PLAIN_NUMERALS
+# 全角数字换成半角，用于 str.translate。
+HALF_WIDTH_DIGITS = {0xFF10 + i: 0x30 + i for i in range(10)}
+# 不带“第”也认的单位，如“二十章”“卷三”。
+BARE_UNITS = "章节節回篇卷部集"
 # 只有带“第”的写法才认“话”“部分”：不带“第”时太常见。
-CHAPTER_UNITS = "章节節回篇卷部集话話"
+CHAPTER_UNITS = BARE_UNITS + "话話"
 # 带“第”的章节号，如“第一章”“第 十二 話”“第五部分”，前面可以有“正文”。
 CHAPTER_HEADING = rf"(?:正文\s+)?第\s*[{CHAPTER_NUMERALS}]+\s*(?:部分|[{CHAPTER_UNITS}])"
 # 只有明确的章节序号才算章节号：单独的“1”或“一、”可能是页码或列表项。
 CHAPTER_UNIT_RE = re.compile(rf"[{CHAPTER_UNITS}]")
 # 繁体单位按简体查黑名单。
 UNIT_ALIASES = {"節": "节", "話": "话"}
+# 单位后面跟着这些字时，组成的是别的词，不是标题：第三节课、第一回合、第二部分。
+UNIT_BLACKLIST = {
+    "节": "课点操日气目奏拍骨省约",
+    "回": "头家答忆去来收报转首眸城国想事避合",
+    "部": "分队长落门署件位下",
+    "集": "市体合中会结装团邮",
+    "卷": "起走入逃铺发尺宗进",
+    "章": "法程牌",
+    "篇": "幅",
+}
 # 章节号后面不隔空格就跟着这些字，是正文里提到章节（“第三章里……”），不是标题。
 GLUED_BLACKLIST = set(
     "由在把被让讓给給的了过過是就才也还還跟同和与與打算至"
@@ -49,26 +67,26 @@ BRACKETED_NUMBER_RE = re.compile(r"^[\[【(（].*[\]】)）]$")
 NAMED_VOLUME = "[上中下]卷"
 # A heading in 【】: 【01】, 【第一章】, 【卷二】. Other words in them, as in 【公告】, are a tag.
 LENTICULAR_HEADING = (
-    rf"【\s*(?:{CHAPTER_HEADING}|[{CHAPTER_NUMERALS}]+[章节節回篇卷部集]?"
-    rf"|[章节節回篇卷部集][{CHAPTER_NUMERALS}]+|{NAMED_VOLUME})\s*】"
+    rf"【\s*(?:{CHAPTER_HEADING}|[{CHAPTER_NUMERALS}]+[{BARE_UNITS}]?"
+    rf"|[{BARE_UNITS}][{CHAPTER_NUMERALS}]+|{NAMED_VOLUME})\s*】"
 )
+# A year, as in 2024 大事记, numbers no chapter.
+YEAR = "(?:1[89]|20|１[８９]|２０)[0-9０-９]{2}"
 # These number a chapter even with a name after them: 【01】初见,
 # （1）初见, （一）概述. A year in （） doesn't: （2024）大事记.
 NAMED_NUMBER_RE = re.compile(
     rf"(?:【\s*[{CHAPTER_NUMERALS}]+\s*】"
-    r"|[\(（](?!(?:1[89]|20|１[８９]|２０)[0-9０-９]{2}[\)）])[" + CHAPTER_NUMERALS + r"]+[\)）])\s*[:：]?"
+    rf"|[\(（](?!{YEAR}[\)）])[{CHAPTER_NUMERALS}]+[\)）])\s*[:：]?"
 )
 # 1. 前言 and 一、概述 are chapters too, but a number alone, a decimal, a date
 # (2001.12) and a year (2024、) are not.
 DOTTED_NUMBER_RE = re.compile(
-    r"(?!(?:1[89]|20|１[８９]|２０)[0-9０-９]{2}[\.．、])"
-    r"[一二三四五六七八九十百千万\d]+[\.．、](?!\s*[0-9０-９])"
+    rf"(?!{YEAR}[\.．、])[{PLAIN_NUMERALS}]+[\.．、](?!\s*[0-9０-９])"
 )
 # "01 初见" and "3 个人去了" are chapters unless punctuation says they are body
 # text (spaced_number_is_body); a year (2024 大事记) and figures (9 787) are not.
 SPACED_NUMBER_RE = re.compile(
-    r"(?!(?:1[89]|20|１[８９]|２０)[0-9０-９]{2}\s)"
-    r"[一二三四五六七八九十百千万\d]+\s+(?![0-9０-９\s])(?P<rest>.+)"
+    rf"(?!{YEAR}\s)[{PLAIN_NUMERALS}]+\s+(?![0-9０-９\s])(?P<rest>.+)"
 )
 # Punctuation that makes such a line body text at its end or after the number.
 SPACED_BODY_PUNCTUATION = set("。．.，,、；;：:…~～—–-\"'“”‘’「」『』")
@@ -88,9 +106,7 @@ GLUED_COUNTERS = set(
     "年月日号號点點时時分秒岁歲多几幾余餘来來个個名位次天周元块塊万萬亿億千百米度层層楼樓倍"
     "部集节節回篇只隻条條张張件本家种種句杯瓶辆輛间間份场場级級")
 # 【2024】 is a year, not a chapter.
-BRACKETED_YEAR_RE = re.compile(r"【\s*(?:1[89]|20|１[８９]|２０)[0-9０-９]{2}\s*】\s*[:：]?")
-# A number after a unit, as in 卷三 or 卷一百零八. 零, 〇 and 两 are book-reader's.
-UNIT_FIRST_NUMERALS = "零〇两一二三四五六七八九十百千万\\d"
+BRACKETED_YEAR_RE = re.compile(rf"【\s*{YEAR}\s*】\s*[:：]?")
 
 
 def is_chapter_number(prefix, rest=""):
@@ -158,8 +174,7 @@ def glued_number(text):
     rest = match.group("rest").strip()
     if spaced_number_is_body(rest):
         return None
-    number = match.group("number").translate({0xFF10 + i: 0x30 + i for i in range(10)})
-    return number, rest
+    return match.group("number").translate(HALF_WIDTH_DIGITS), rest
 
 
 # 1. 正则只负责提取“序号前缀”（如“第九部 ”），把剩下的全交给 Python 捕获
@@ -168,13 +183,13 @@ title_pattern = re.compile(
     r'(?:[\[【\(（].{1,10}[\]】\)）]\s*)*'
     r'(?:'
     + CHAPTER_HEADING + r'\s*|'
-    r'[一二三四五六七八九十百千万\d]+[章节節回篇卷部集](?=\s|[:：]|$)\s*|'
-    r'[章节節回篇卷部集][' + UNIT_FIRST_NUMERALS + r']+(?=\s|[:：]|$)\s*|'
+    rf'[{PLAIN_NUMERALS}]+[{BARE_UNITS}](?=\s|[:：]|$)\s*|'
+    rf'[{BARE_UNITS}][{UNIT_FIRST_NUMERALS}]+(?=\s|[:：]|$)\s*|'
     + NAMED_VOLUME + r'(?=\s|[:：]|$)(?!\s+' + CHAPTER_HEADING + r')\s*|'
     r'[\(（][第一二三四五六七八九十百千万\d篇卷章节節部集]+[\)）]\s*|'
     + LENTICULAR_HEADING + r'\s*|'
-    r'[一二三四五六七八九十百千万\d]+[\.．、]\s*|'
-    r'[一二三四五六七八九十百千万\d]+(?=\s|$)\s*'
+    rf'[{PLAIN_NUMERALS}]+[\.．、]\s*|'
+    rf'[{PLAIN_NUMERALS}]+(?=\s|$)\s*'
     r')'
     r'[:：]?\s*'
     r')'
@@ -235,17 +250,8 @@ def pattern_based_title_check(text):
         first_char = remainder[0]
         
         # 1. 强绑定词组黑名单（遇到直接拦截，顺便加上“第一回合”的防误杀）
-        blacklist = {
-            '节': ['课', '点', '操', '日', '气', '目', '奏', '拍', '骨', '省', '约'],
-            '回': ['头', '家', '答', '忆', '去', '来', '收', '报', '转', '首', '眸', '城', '国', '想', '事', '避', '合'],
-            '部': ['分', '队', '长', '落', '门', '署', '件', '位', '下', '长'],
-            '集': ['市', '体', '合', '中', '会', '结', '装', '团', '邮'],
-            '卷': ['起', '走', '入', '逃', '铺', '发', '尺', '宗', '进'],
-            '章': ['法', '程', '牌'],
-            '篇': ['幅']
-        }
         named_volume = re.fullmatch(NAMED_VOLUME, clean_prefix)  # 上卷 起源
-        if not named_volume and unit in blacklist and first_char in blacklist[unit]:
+        if not named_volume and first_char in UNIT_BLACKLIST.get(unit, ""):
             return False, text, "", "" # 命中黑名单，退回为普通正文
         # 2. 【核心新增】：粘连语法黑名单
         # 如果标题和正文“死死贴在一起”（没有空格/冒号），并且紧跟的是介词/连词/助词
@@ -266,7 +272,7 @@ def pattern_based_title_check(text):
             return True, prefix + "　" + title_name, title_name, ""
     is_strong_feature = bool(re.search(
         CHAPTER_HEADING + r'|'                                          # 第X章
-        r'[\(（][一二三四五六七八九十百千万\d]+[\)）]',                # （一）、(1) 等
+        rf'[\(（][{PLAIN_NUMERALS}]+[\)）]',                        # （一）、(1) 等
         prefix
     ))
     # 特殊无序号标题（如“引子”）也算作强特征，免除后续严苛过滤
@@ -483,9 +489,9 @@ VOLUME_UNITS = {"卷", "部", "部分", "篇", "集", "part", "book", "volume"}
 # A numbered unit in a title, such as 第三章, 第 十二 話, 卷二 or 二十章, or 上卷,
 # which has no number: it only restarts the chapters' numbering.
 NUMBERED_UNIT = re.compile(
-    rf"第\s*(?P<a>[{CHAPTER_NUMERALS}]+)\s*(?P<au>部分|[章节節回篇卷部集话話])"
-    rf"|(?P<b>[{CHAPTER_NUMERALS}]+)(?P<bu>[章节節回篇卷部集])"
-    rf"|(?P<cu>[章节節回篇卷部集])(?P<c>[{CHAPTER_NUMERALS}]+)"
+    rf"第\s*(?P<a>[{CHAPTER_NUMERALS}]+)\s*(?P<au>部分|[{CHAPTER_UNITS}])"
+    rf"|(?P<b>[{CHAPTER_NUMERALS}]+)(?P<bu>[{BARE_UNITS}])"
+    rf"|(?P<cu>[{BARE_UNITS}])(?P<c>[{CHAPTER_NUMERALS}]+)"
     rf"|(?P<d>[上中下])(?P<du>卷)(?=\s|[:：】]|$)"
 )
 CN_DIGITS = {c: i for i, c in enumerate("零一二三四五六七八九")}
@@ -504,7 +510,7 @@ class Numbered(NamedTuple):
 
 def parse_number(token: str) -> int | None:
     """The value of a chapter number such as 12, １２, 十二, 一二 or 壹拾贰."""
-    token = token.translate({0xFF10 + i: 0x30 + i for i in range(10)})
+    token = token.translate(HALF_WIDTH_DIGITS)
     if token.isascii() and token.isdigit():
         return int(token)
     if not any(c in CN_UNITS or c in "万萬" for c in token):

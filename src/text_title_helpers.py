@@ -6,6 +6,8 @@ from pattern_based_title_check import pattern_based_title_check, title_pattern
 
 
 LEADING_WS = " \t　"
+# The indent the tools give a paragraph: two full-width spaces.
+PARAGRAPH_INDENT = "　　"
 SENTENCE_END = set("。！？!?…~～」』】）》”’\"'")
 CONTINUATION_END = set("，,、；;：:")
 DECORATION_CHARS = set("*＊-—─_=~·・.")
@@ -22,6 +24,11 @@ LABEL_TITLE_RE = re.compile(
     r"^(?:作者|译者|原作|标题|书名|内容简介|简介|故事背景(?:和剧情简介)?|"
     r"剧情简介|说明|备注|来源)\s*[：:].*$"
 )
+
+
+def leading_indent(line):
+    """The run of half-width spaces, full-width spaces and tabs a line starts with."""
+    return line[: len(line) - len(line.lstrip(LEADING_WS))]
 
 
 def _normalise_text(text):

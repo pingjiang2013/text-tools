@@ -142,6 +142,15 @@ class TextTests(unittest.TestCase):
         self.assertEqual(text, "第 2 行：😀→〓、U+200D→（删除）、€→EUR\n    表〓情EUR")
         self.assertEqual(marks, [(2, 5, 6), (2, 7, 10)])
 
+    def test_what_a_clipped_line_leaves_out_is_not_marked(self):
+        limit = gui.PREVIEW_LINE_CHARS
+        result = self.convert("中" * (limit - 1) + "😀😀😀\n", ANSI)
+
+        text, marks = gui.changed_lines_preview(result.changed)
+
+        self.assertTrue(text.endswith("中〓……"))
+        self.assertEqual(marks, [(2, limit + 3, limit + 4)])
+
     def test_spaces_are_named_in_the_preview(self):
         result = self.convert("a\u2006b\u00a0c\n", ANSI)
 
@@ -288,6 +297,15 @@ class WindowFlowTests(support.WindowTestCase):
         self.panel.output_path.set(mine)
         self.choose("UTF-8")
         self.assertEqual(self.panel.output_path.get(), mine)
+
+    def test_output_follows_a_target_chosen_while_no_file_is_read(self):
+        self.load(self.input)
+        self.app.input_path.set(self.input)  # As typing does, this forgets the file.
+        self.choose("GB18030")
+
+        self.load(self.input)
+
+        self.assertEqual(self.panel.output_path.get(), os.path.join(self.directory, "书_gb18030.txt"))
 
     def test_target_is_kept_for_the_next_file(self):
         self.choose("UTF-16 BE")
