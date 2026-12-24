@@ -34,6 +34,34 @@ class TextTests(unittest.TestCase):
         result = gui.remove_blank_lines("")
 
         self.assertEqual((result.lines, result.kept, result.removed), ([], [], 0))
+        self.assertEqual(gui.changes_texts(result.lines), ("", ""))
+
+    def test_panes_list_the_empty_lines_and_the_lines_around_them(self):
+        lines = gui.split_lines("甲\n乙\n\n　　丙\n丁\n戊\n　\n\r\n己\n庚\n")
+
+        before, after = gui.changes_texts(lines)
+
+        self.assertEqual(before, "2\t乙\n3\t\n4\t　　丙\n……\n6\t戊\n7\t\n8\t\n9\t己")
+        self.assertEqual(after, "2\t乙\n4\t　　丙\n……\n6\t戊\n9\t己")
+
+    def test_a_line_between_two_empty_ones_is_listed_once(self):
+        self.assertEqual(
+            gui.changes_texts(["\n", "甲\n", "\n", "乙\n", "丙\n", "\n"]),
+            ("1\t\n2\t甲\n3\t\n4\t乙\n5\t丙\n6\t", "2\t甲\n4\t乙\n5\t丙"),
+        )
+
+    def test_long_lists_are_cut_at_the_same_line_in_both_panes(self):
+        limit = gui.PREVIEW_LINES
+        note = ["", f"…… 仅显示前 {limit} 个空行，共 {limit + 1} 个空行"]
+
+        before, after = gui.changes_texts(["文\n", "\n"] * (limit + 1))
+        last = 2 * limit  # The line number of the last empty line shown.
+        self.assertEqual(before.split("\n")[-4:], [f"{last}\t", f"{last + 1}\t文", *note])
+        self.assertEqual(after.split("\n")[-4:], [f"{last - 1}\t文", f"{last + 1}\t文", *note])
+
+        before, after = gui.changes_texts(["文\n", *["\n"] * (limit + 1), "尾\n"])
+        self.assertEqual(before.split("\n")[-3:], [f"{limit + 1}\t", *note])
+        self.assertEqual(after.split("\n"), ["1\t文", *note])
 
     def test_default_output_path(self):
         self.assertEqual(
@@ -61,8 +89,8 @@ class WindowFlowTests(support.WindowTestCase):
     def test_reading_previews_both_sides_and_writes_nothing(self):
         self.load(self.input)
 
-        self.assertEqual(self.box(self.panel.original_box), "第一段\n\n  \n第二段")
-        self.assertEqual(self.box(self.panel.kept_box), "第一段\n第二段")
+        self.assertEqual(self.box(self.panel.original_box), "1\t第一段\n2\t\n3\t\n4\t第二段\n5\t")
+        self.assertEqual(self.box(self.panel.kept_box), "1\t第一段\n4\t第二段")
         self.assertEqual(self.status(), "编码 UTF-8，共 5 行，将删除 3 个空行，保留 2 行")
         self.assertEqual(self.action(), ("normal", "删除 3 个空行并保存"))
         self.assertEqual(self.panel.output_path.get(), self.output)
@@ -106,6 +134,8 @@ class WindowFlowTests(support.WindowTestCase):
         self.load(self.write("满.txt", "甲\n乙\n"))
 
         self.assertIn("没有空行", self.status())
+        self.assertEqual(self.box(self.panel.original_box), "")
+        self.assertEqual(self.box(self.panel.kept_box), "")
         self.assertEqual(self.action(), ("disabled", "保存"))
         self.panel.save()
         self.settle()

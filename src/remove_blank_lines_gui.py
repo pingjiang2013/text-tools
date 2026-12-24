@@ -10,11 +10,12 @@
 """The 删除空行 tool of the 文本工具 window.
 
 Run with ``uv run remove_blank_lines_gui.py`` to open the window at this tool.
-Reading a file shows the text before and after its empty lines are removed. A
-line that holds only whitespace, such as spaces, tabs or full-width spaces,
-counts as empty. The other lines are written unchanged, with their own line
-endings, as UTF-8. Nothing is written until Save is pressed, an existing output
-file needs confirming, and the input file is never modified.
+Reading a file lists each empty line with the lines above and below it, and
+beside them the same lines without the empty ones. A line that holds only
+whitespace, such as spaces, tabs or full-width spaces, counts as empty. The
+other lines are written unchanged, with their own line endings, as UTF-8.
+Nothing is written until Save is pressed, an existing output file needs
+confirming, and the input file is never modified.
 """
 
 from __future__ import annotations
@@ -23,11 +24,20 @@ import sys
 from typing import NamedTuple
 
 import gui_panel
-from gui_panel import PreviewPanel, clip_lines, file_summary, line_of_original, set_text
+from gui_panel import (
+    PREVIEW_LINES,
+    PreviewPanel,
+    file_summary,
+    left_out,
+    line_of_listed,
+    listed,
+    set_text,
+)
 from text_io import is_blank, split_lines, suffixed_path
 
 TOOL = "remove-blank"
 OUTPUT_SUFFIX = "_noblank"
+UNCHANGED = "……"  # Stands for the lines between two places that change.
 
 
 class BlankResult(NamedTuple):
@@ -55,6 +65,38 @@ def preview_summary(encoding: str, total: int, removed: int) -> str:
     return f"{summary}，将删除 {removed} 个空行，保留 {total - removed} 行"
 
 
+def changes_texts(lines: list) -> tuple:
+    """The text of the two panes: the places with empty lines, before and after.
+
+    An empty line leaves nothing behind, so it is listed with the line above it
+    and the line below it. Each row is "line number, text", with the number the
+    line has in the file, so both panes show the same number for the same line.
+    An empty line shows its number alone: Tk would give each full-width space in
+    it a row of its own. Both panes stop at the same line, after the first
+    PREVIEW_LINES empty ones.
+    """
+    empty = [index for index, line in enumerate(lines) if is_blank(line)]
+    end = empty[PREVIEW_LINES] if len(empty) > PREVIEW_LINES else len(lines)
+    shown = {
+        near
+        for index in empty[:PREVIEW_LINES]
+        for near in (index - 1, index, index + 1)
+        if 0 <= near < end
+    }
+    before, after = [], []
+    for index in sorted(shown):
+        if before and index - 1 not in shown:
+            before.append(UNCHANGED)
+            after.append(UNCHANGED)
+        blank = is_blank(lines[index])
+        row = listed(index + 1, "" if blank else lines[index])
+        before.append(row)
+        if not blank:
+            after.append(row)
+    note = left_out(len(empty), "个空行")
+    return "\n".join(before) + note, "\n".join(after) + note
+
+
 class Panel(PreviewPanel):
     key = TOOL
     title = "删除空行"
@@ -70,12 +112,15 @@ class Panel(PreviewPanel):
 
     def build_results(self, results) -> None:
         self.original_box, self.kept_box = self.text_boxes(
-            results, ("原文", line_of_original), ("删除空行后", None)
+            results,
+            ("空行及其上下行（行号和内容）", line_of_listed),
+            ("删除空行后（行号和内容）", line_of_listed),
         )
 
     def fill_boxes(self, result: BlankResult) -> None:
-        set_text(self.original_box, clip_lines(result.lines))
-        set_text(self.kept_box, clip_lines(result.kept))
+        before, after = changes_texts(result.lines)
+        set_text(self.original_box, before)
+        set_text(self.kept_box, after)
 
     def summary(self, result: BlankResult) -> str:
         return preview_summary(self.document.encoding, len(result.lines), result.removed)

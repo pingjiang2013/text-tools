@@ -119,7 +119,7 @@ class OpenLineTests(support.WindowTestCase):
     """Double-clicking a row of a lower left pane opens the input file there."""
 
     TEXT = (
-        "书名\r\n\r\n第1章 甲\r\n他说：\"你好\r\n\"走吧。\r\n正文。\r\n第2章 乙Ａ\r\n正文。\r\n"
+        "书名\r\n\r\n第1章 甲\r\n他说：\"你好\r\n\"走吧。\r\n正文。\r\n\r\n第2章 乙Ａ\r\n正文。\r\n"
     )
 
     def setUp(self):
@@ -172,21 +172,22 @@ class OpenLineTests(support.WindowTestCase):
                 self.open_at_line.assert_called_once_with(self.input, expected)
 
     def test_a_row_of_the_right_pane_opens_at_its_line_too(self):
-        self.load(self.write("书.txt", "第一章\n正文。\n第二章\n正文。\n　　第三章 Ａ\n正文。\n"))
-        for key, name, row in (
-            ("title-indent", "changes_box", "5\t2 个全角空格 → 无缩进\t第三章 Ａ"),
-            ("fullwidth", "converted_box", "5\t　　第三章 A"),
+        self.load(self.write("书.txt", "第一章\n正文。\n第二章\n正文。\n\n　　第三章 Ａ\n正文。\n"))
+        for key, name, rows in (
+            ("title-indent", "changes_box", ["6\t2 个全角空格 → 无缩进\t第三章 Ａ"]),
+            ("fullwidth", "converted_box", ["6\t　　第三章 A"]),
+            ("remove-blank", "kept_box", ["4\t正文。", "6\t　　第三章 Ａ"]),
         ):
             with self.subTest(key):
                 self.app.show_tool(key)
                 self.settle()
                 box = getattr(self.app.panels[key], name)
-                self.assertEqual(self.box(box), row)
+                self.assertEqual(self.box(box).split("\n"), rows)
                 self.open_at_line.reset_mock()
 
-                self.double_click(box, 1)
+                self.double_click(box, len(rows))
 
-                self.open_at_line.assert_called_once_with(self.input, 5)
+                self.open_at_line.assert_called_once_with(self.input, 6)
 
     def test_space_below_the_last_row_opens_nothing(self):
         self.load(self.input)
