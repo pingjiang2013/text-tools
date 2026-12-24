@@ -10,12 +10,12 @@
 """The 全角转半角 tool of the 文本工具 window.
 
 Run with ``uv run fullwidth_to_halfwidth_gui.py`` to open the window at this
-tool. Reading a file shows the text before and after its full-width digits and
-Latin letters (０-９, Ａ-Ｚ, ａ-ｚ) become half-width ones (0-9, A-Z, a-z).
-Everything else, including full-width punctuation, the full-width space and
-line endings, stays as it was, and the result is written as UTF-8. Nothing is
-written until Save is pressed, an existing output file needs confirming, and
-the input file is never modified.
+tool. Reading a file lists each line that would change, as it is now, and
+beside it the same lines with their full-width digits and Latin letters (０-９,
+Ａ-Ｚ, ａ-ｚ) made half-width (0-9, A-Z, a-z). Everything else, including
+full-width punctuation, the full-width space and line endings, stays as it was,
+and the result is written as UTF-8. Nothing is written until Save is pressed,
+an existing output file needs confirming, and the input file is never modified.
 """
 
 from __future__ import annotations
@@ -24,7 +24,14 @@ import sys
 from typing import NamedTuple
 
 import gui_panel
-from gui_panel import PreviewPanel, clip_lines, file_summary, line_of_original, set_text
+from gui_panel import (
+    PreviewPanel,
+    clip_rows,
+    file_summary,
+    line_of_listed,
+    listed,
+    set_text,
+)
 from text_io import split_lines, suffixed_path
 
 TOOL = "fullwidth"
@@ -39,8 +46,10 @@ HALFWIDTH_TABLE = {
 
 
 class HalfwidthResult(NamedTuple):
-    lines: list  # Every line of the input, each with its own line ending.
-    converted: list  # The same lines with half-width digits and letters.
+    lines: list  # The new lines, each with its own line ending.
+    # (line number from 1, line as it was, line as it will be) for each line
+    # that changes.
+    changes: list
     count: int  # Characters converted.
 
 
@@ -52,9 +61,14 @@ def to_halfwidth(text: str) -> tuple:
 
 
 def convert(text: str) -> HalfwidthResult:
-    lines = split_lines(text)
     converted, count = to_halfwidth(text)
-    return HalfwidthResult(lines, split_lines(converted), count)
+    lines = split_lines(converted)
+    changes = [
+        (number, old, new)
+        for number, (old, new) in enumerate(zip(split_lines(text), lines), 1)
+        if old != new
+    ]
+    return HalfwidthResult(lines, changes, count)
 
 
 def default_output_path(input_path: str) -> str:
@@ -68,6 +82,18 @@ def preview_summary(encoding: str, total: int, count: int) -> str:
     return f"{summary}，将转换 {count} 个全角数字或字母"
 
 
+def changes_text(result: HalfwidthResult, after: bool = False) -> str:
+    """Each line to change as "line number, text", before the change or, with
+    after, after it.
+
+    The two panes show the same rows in the same order, so each row of 转换后
+    is the row of the left pane once converted.
+    """
+    return clip_rows(
+        [listed(number, new if after else old) for number, old, new in result.changes], "行"
+    )
+
+
 class Panel(PreviewPanel):
     key = TOOL
     title = "全角转半角"
@@ -78,17 +104,16 @@ class Panel(PreviewPanel):
     def make(self, document) -> HalfwidthResult:
         return convert(document.text)
 
-    def output_lines(self, result: HalfwidthResult) -> list:
-        return result.converted
-
     def build_results(self, results) -> None:
         self.original_box, self.converted_box = self.text_boxes(
-            results, ("原文", line_of_original), ("转换后", None)
+            results,
+            ("将修改的行（行号和原内容）", line_of_listed),
+            ("转换后（行号和新内容）", line_of_listed),
         )
 
     def fill_boxes(self, result: HalfwidthResult) -> None:
-        set_text(self.original_box, clip_lines(result.lines))
-        set_text(self.converted_box, clip_lines(result.converted))
+        set_text(self.original_box, changes_text(result))
+        set_text(self.converted_box, changes_text(result, after=True))
 
     def summary(self, result: HalfwidthResult) -> str:
         return preview_summary(self.document.encoding, len(result.lines), result.count)

@@ -29,14 +29,29 @@ class TextTests(unittest.TestCase):
     def test_lines_keep_their_line_endings(self):
         result = gui.convert("Ａ\r\nｂ\r末行９")
 
-        self.assertEqual(result.lines, ["Ａ\r\n", "ｂ\r", "末行９"])
-        self.assertEqual(result.converted, ["A\r\n", "b\r", "末行9"])
+        self.assertEqual(result.lines, ["A\r\n", "b\r", "末行9"])
         self.assertEqual(result.count, 3)
+
+    def test_both_panes_list_only_the_lines_that_change(self):
+        result = gui.convert("第１章\n正文。\n\n　　价格：１２元。\r\nabc 9\n")
+
+        self.assertEqual(gui.changes_text(result), "1\t第１章\n4\t　　价格：１２元。")
+        self.assertEqual(gui.changes_text(result, after=True), "1\t第1章\n4\t　　价格：12元。")
+
+    def test_long_lists_are_cut_at_the_same_line_in_both_panes(self):
+        limit = gui.gui_panel.PREVIEW_LINES
+        result = gui.convert("正文\nＡ\n" * (limit + 1))
+
+        for after, letter in ((False, "Ａ"), (True, "A")):
+            rows = gui.changes_text(result, after).split("\n")
+            self.assertEqual(rows[limit - 1], f"{limit * 2}\t{letter}")
+            self.assertEqual(rows[limit:], ["", f"…… 仅显示前 {limit} 行，共 {limit + 1} 行"])
 
     def test_empty_text_has_nothing_to_convert(self):
         result = gui.convert("")
 
-        self.assertEqual((result.lines, result.converted, result.count), ([], [], 0))
+        self.assertEqual(result, ([], [], 0))
+        self.assertEqual(gui.changes_text(result), "")
 
     def test_default_output_path(self):
         self.assertEqual(
@@ -58,16 +73,18 @@ class WindowFlowTests(support.WindowTestCase):
 
     def setUp(self):
         super().setUp()
-        self.original = "第１章　ＡＢｃ\r\n价格：１２３元。\r\n".encode("utf-8")
+        self.original = "第１章　ＡＢｃ\r\n正文。\r\n价格：１２３元。\r\n".encode("utf-8")
         self.input = self.write("书.txt", self.original)
         self.output = os.path.join(self.directory, "书_halfwidth.txt")
 
     def test_reading_previews_both_sides_and_writes_nothing(self):
         self.load(self.input)
 
-        self.assertEqual(self.box(self.panel.original_box), "第１章　ＡＢｃ\n价格：１２３元。")
-        self.assertEqual(self.box(self.panel.converted_box), "第1章　ABc\n价格：123元。")
-        self.assertEqual(self.status(), "编码 UTF-8，共 2 行，将转换 7 个全角数字或字母")
+        self.assertEqual(
+            self.box(self.panel.original_box), "1\t第１章　ＡＢｃ\n3\t价格：１２３元。"
+        )
+        self.assertEqual(self.box(self.panel.converted_box), "1\t第1章　ABc\n3\t价格：123元。")
+        self.assertEqual(self.status(), "编码 UTF-8，共 3 行，将转换 7 个全角数字或字母")
         self.assertEqual(self.action(), ("normal", "转换 7 个字符并保存"))
         self.assertEqual(self.panel.output_path.get(), self.output)
         self.assertFalse(os.path.exists(self.output))
@@ -79,7 +96,8 @@ class WindowFlowTests(support.WindowTestCase):
         self.settle()
 
         self.assertEqual(
-            self.read_bytes(self.output), "第1章　ABc\r\n价格：123元。\r\n".encode("utf-8")
+            self.read_bytes(self.output),
+            "第1章　ABc\r\n正文。\r\n价格：123元。\r\n".encode("utf-8"),
         )
         self.assertEqual(self.read_bytes(self.input), self.original)
         self.assertEqual(self.status(), f"已保存：{self.output}（转换 7 个字符）")
@@ -100,6 +118,8 @@ class WindowFlowTests(support.WindowTestCase):
         self.load(self.write("半.txt", "第1章 abc\n"))
 
         self.assertIn("没有全角数字或字母", self.status())
+        self.assertEqual(self.box(self.panel.original_box), "")
+        self.assertEqual(self.box(self.panel.converted_box), "")
         self.assertEqual(self.action(), ("disabled", "保存"))
         self.panel.save()
         self.settle()
