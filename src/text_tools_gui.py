@@ -78,7 +78,7 @@ from gui_panel import (
 from util_common import FormError
 
 # Shown in the window. A release's tag is this with a v in front.
-VERSION = "1.4.3"
+VERSION = "1.4.4"
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ICON_ICO = SCRIPT_DIR / "text_tools.ico"
