@@ -177,6 +177,12 @@ class OpenLineTests(support.WindowTestCase):
             ("title-indent", "changes_box", ["6\t2 个全角空格 → 无缩进\t第三章 Ａ"]),
             ("fullwidth", "converted_box", ["6\t　　第三章 A"]),
             ("remove-blank", "kept_box", ["4\t正文。", "6\t　　第三章 Ａ"]),
+            (
+                "title-spacing",
+                "spaced_box",
+                ["1\t第一章", "+\t", "2\t正文。", "+\t", "3\t第二章", "+\t", "4\t正文。",
+                 "5\t", "6\t　　第三章 Ａ", "+\t", "7\t正文。"],
+            ),
         ):
             with self.subTest(key):
                 self.app.show_tool(key)
@@ -185,7 +191,8 @@ class OpenLineTests(support.WindowTestCase):
                 self.assertEqual(self.box(box).split("\n"), rows)
                 self.open_at_line.reset_mock()
 
-                self.double_click(box, len(rows))
+                row = next(n for n, text in enumerate(rows, 1) if text.startswith("6\t"))
+                self.double_click(box, row)
 
                 self.open_at_line.assert_called_once_with(self.input, 6)
 

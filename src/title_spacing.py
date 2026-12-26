@@ -32,6 +32,8 @@ class SpacingResult(NamedTuple):
     # (line number from 1, line) for each chapter title left as body text
     # because its number breaks the sequence: a mention in the body.
     out_of_sequence: list
+    spans: list  # (first, last) index in the original lines of each title.
+    gaps: set  # Index of each original line with an empty line added above it.
 
 
 def spaced_kinds(numbered: bool = False) -> set:
@@ -73,26 +75,25 @@ def add_title_spacing(lines: list, numbered: bool = False) -> SpacingResult:
     ending used next to it. numbered is as for find_chapter_title_spans."""
     fallback = next((line_ending(line) for line in lines if line_ending(line)), "\n")
     spans, rejected = find_chapter_title_spans(lines, numbered)
-    above = {first for first, _ in spans if first > 0 and not is_blank(lines[first - 1])}
-    below = {
-        last for _, last in spans if last < len(lines) - 1 and not is_blank(lines[last + 1])
+    # Two titles in a row share one empty line between them, being one gap.
+    gaps = {
+        index
+        for first, last in spans
+        for index, beside in ((first, first - 1), (last + 1, last + 1))
+        if 0 < index < len(lines) and not is_blank(lines[beside])
     }
     result = []
-    added = 0
     for index, line in enumerate(lines):
-        # Two titles in a row share one empty line between them.
-        if index in above and (index - 1) not in below:
+        if index in gaps:
             result.append(line_ending(lines[index - 1]) or fallback)
-            added += 1
         result.append(line)
-        if index in below:
-            result.append(line_ending(line) or fallback)
-            added += 1
     return SpacingResult(
         result,
         [(first + 1, _title_text(lines, first, last)) for first, last in spans],
-        added,
+        len(gaps),
         [(index + 1, lines[index]) for index in rejected],
+        spans,
+        gaps,
     )
 
 

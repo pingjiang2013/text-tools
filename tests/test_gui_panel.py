@@ -102,6 +102,28 @@ class TextTests(unittest.TestCase):
         self.assertEqual(gui_panel.list_text([], ("另外", ["2\t乙"])), "另外：\n2\t乙")
         self.assertEqual(gui_panel.list_text([]), "")
 
+    def test_titles_text_lists_titles_out_of_sequence(self):
+        self.assertEqual(
+            gui_panel.titles_text([(1, "第一章\n")], [(5, "第九章\n")]),
+            "1\t第一章\n\n章节号不按顺序、当作正文的行：\n5\t第九章",
+        )
+        self.assertEqual(
+            gui_panel.titles_text([], [(5, "第九章\n")]), "章节号不按顺序、当作正文的行：\n5\t第九章"
+        )
+
+    def test_titles_text_shows_numbers_without_indents_or_line_endings(self):
+        self.assertEqual(
+            gui_panel.titles_text([(2, "　　第一章 初见\r\n"), (9, "后记")]), "2\t第一章 初见\n9\t后记"
+        )
+
+    def test_titles_text_clips_long_lists(self):
+        titles = [(n, "第一章\n") for n in range(1, gui_panel.PREVIEW_LINES + 2)]
+
+        text = gui_panel.titles_text(titles)
+
+        self.assertEqual(text.count("\t"), gui_panel.PREVIEW_LINES)
+        self.assertIn(f"共 {gui_panel.PREVIEW_LINES + 1} 个", text)
+
     def test_encoding_label(self):
         self.assertEqual(gui_panel.encoding_label("utf-8-sig"), "UTF-8")
         self.assertEqual(gui_panel.encoding_label("gb18030"), "gb18030")

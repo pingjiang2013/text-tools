@@ -26,6 +26,7 @@ from typing import NamedTuple
 import gui_panel
 from gui_panel import (
     PREVIEW_LINES,
+    UNCHANGED,
     PreviewPanel,
     file_summary,
     left_out,
@@ -37,7 +38,6 @@ from text_io import is_blank, split_lines, suffixed_path
 
 TOOL = "remove-blank"
 OUTPUT_SUFFIX = "_noblank"
-UNCHANGED = "……"  # Stands for the lines between two places that change.
 
 
 class BlankResult(NamedTuple):

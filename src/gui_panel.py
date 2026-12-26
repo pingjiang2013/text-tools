@@ -48,6 +48,7 @@ PREVIEW_LINE_CHARS = 500  # A very long line can make the text box crawl.
 READY_MESSAGE = "选择文件后可先预览，保存时才会写入，原文件不会被修改"
 SAVE = "保存"  # On the main button while there is nothing to save.
 OUT_OF_SEQUENCE = "章节号不按顺序、当作正文的行"  # Heads those lines in a list.
+UNCHANGED = "……"  # Stands for the lines between two places a pane shows.
 
 AUTO_ENCODING = "自动检测"
 ENCODINGS = {

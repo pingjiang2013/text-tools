@@ -238,7 +238,7 @@ class AddTitleSpacingTests(unittest.TestCase):
     def test_text_without_titles_is_unchanged(self):
         lines = ["2024 概述\n", "2024\n", "正文。"]
 
-        self.assertEqual(title_spacing.add_title_spacing(lines), (lines, [], 0, []))
+        self.assertEqual(title_spacing.add_title_spacing(lines), (lines, [], 0, [], [], set()))
 
     def test_numbered_headings_are_spaced_when_asked_for(self):
         lines = ["正文\n", "2024 前言\n", "正文\n"]
@@ -247,7 +247,7 @@ class AddTitleSpacingTests(unittest.TestCase):
         self.assertEqual(title_spacing.add_title_spacing(lines, numbered=True).added, 2)
 
     def test_an_empty_file(self):
-        self.assertEqual(title_spacing.add_title_spacing([]), ([], [], 0, []))
+        self.assertEqual(title_spacing.add_title_spacing([]), ([], [], 0, [], [], set()))
 
     def test_default_output_path(self):
         self.assertEqual(title_spacing.default_output_path("书.txt"), "书_spaced.txt")

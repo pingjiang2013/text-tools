@@ -6,8 +6,8 @@ from unittest.mock import patch
 import gui_test_support as support
 
 try:
-    import gui_panel
     import title_spacing_gui as gui
+    from text_io import split_lines
 except ModuleNotFoundError:  # customtkinter comes from the script's own metadata.
     gui = None
 
@@ -33,27 +33,70 @@ class TextTests(unittest.TestCase):
             "编码 UTF-8，共 5 行，1 个章节号不按顺序，当作正文，找到 2 个章节标题，将添加 3 个空行",
         )
 
-    def test_titles_text_lists_titles_out_of_sequence(self):
+    def panes(self, text):
+        lines = split_lines(text)
+        panes = gui.changes_texts(lines, gui.core.add_title_spacing(lines))
+        rows = [pane.split("\n") for pane in panes]
+        self.assertEqual(len(rows[0]), len(rows[1]))  # Row for row the same lines.
+        for left, right in zip(*rows):
+            self.assertEqual(left, "" if right == gui.ADDED else right)
+        return panes
+
+    def test_panes_list_the_titles_and_the_lines_around_them(self):
+        before, after = self.panes(
+            "书名\n第一章 初见\n　　正文一。\n正文二。\n正文三。\n　\n第二章\n再见\n　　正文四。\n"
+        )
+
         self.assertEqual(
-            gui.titles_text([(1, "第一章\n")], [(5, "第九章\n")]),
-            "1\t第一章\n\n章节号不按顺序、当作正文的行：\n5\t第九章",
+            before,
+            "1\t书名\n\n2\t第一章 初见\n\n3\t　　正文一。\n……\n6\t\n7\t第二章\n8\t再见\n\n9\t　　正文四。",
         )
         self.assertEqual(
-            gui.titles_text([], [(5, "第九章\n")]), "章节号不按顺序、当作正文的行：\n5\t第九章"
+            after,
+            "1\t书名\n+\t\n2\t第一章 初见\n+\t\n3\t　　正文一。\n……\n"
+            "6\t\n7\t第二章\n8\t再见\n+\t\n9\t　　正文四。",
         )
 
-    def test_titles_text_shows_numbers_without_indents_or_line_endings(self):
+    def test_titles_in_a_row_share_one_added_line(self):
+        _, after = self.panes("第一卷 风起\n第一章 初见\n正文。\n")
+
+        self.assertEqual(after, "1\t第一卷 风起\n+\t\n2\t第一章 初见\n+\t\n3\t正文。")
+
+    def test_both_panes_end_with_the_titles_out_of_sequence(self):
+        before, after = self.panes("第一章\n\n正文。\n正文。\n第九章\n正文。\n\n第二章\n")
+
         self.assertEqual(
-            gui.titles_text([(2, "　　第一章 初见\r\n"), (9, "后记")]), "2\t第一章 初见\n9\t后记"
+            before, "1\t第一章\n2\t\n……\n7\t\n8\t第二章\n\n章节号不按顺序、当作正文的行：\n5\t第九章"
+        )
+        self.assertEqual(after, before)
+
+    def test_only_titles_out_of_sequence(self):
+        result = gui.core.SpacingResult(["第九章\n"], [], 0, [(1, "第九章\n")], [], set())
+
+        self.assertEqual(
+            gui.changes_texts(result.lines, result),
+            ("章节号不按顺序、当作正文的行：\n1\t第九章",) * 2,
         )
 
-    def test_titles_text_clips_long_lists(self):
-        titles = [(n, "第一章\n") for n in range(1, gui_panel.PREVIEW_LINES + 2)]
+    def test_text_without_titles_leaves_the_panes_empty(self):
+        self.assertEqual(self.panes("正文。\n"), ("", ""))
 
-        text = gui.titles_text(titles)
+    def test_long_lists_are_cut_at_the_same_line_in_both_panes(self):
+        limit = gui.PREVIEW_LINES
+        text = "".join(f"第{n}章\n文。\n文。\n文。\n" for n in range(1, limit + 2))
 
-        self.assertEqual(text.count("\t"), gui_panel.PREVIEW_LINES)
-        self.assertIn(f"共 {gui_panel.PREVIEW_LINES + 1} 个", text)
+        _, after = self.panes(text)
+
+        self.assertEqual(
+            after.split("\n")[-5:],
+            [
+                f"{4 * limit - 3}\t第{limit}章",
+                gui.ADDED,
+                f"{4 * limit - 2}\t文。",
+                "",
+                f"…… 仅显示前 {limit} 个章节标题，共 {limit + 1} 个章节标题",
+            ],
+        )
 
 
 class WindowFlowTests(support.WindowTestCase):
@@ -68,10 +111,13 @@ class WindowFlowTests(support.WindowTestCase):
     def test_reading_lists_the_titles_and_previews_the_result(self):
         self.load(self.input)
 
-        self.assertEqual(self.box(self.panel.titles_box), "2\t第一章 初见\n5\t第二章 再见")
+        self.assertEqual(
+            self.box(self.panel.titles_box),
+            "1\t书名\n\n2\t第一章 初见\n\n3\t正文一。\n4\t\n5\t第二章 再见\n\n6\t正文二。",
+        )
         self.assertEqual(
             self.box(self.panel.spaced_box),
-            "书名\n\n第一章 初见\n\n正文一。\n\n第二章 再见\n\n正文二。",
+            "1\t书名\n+\t\n2\t第一章 初见\n+\t\n3\t正文一。\n4\t\n5\t第二章 再见\n+\t\n6\t正文二。",
         )
         self.assertEqual(self.status(), "编码 UTF-8，共 6 行，找到 2 个章节标题，将添加 3 个空行")
         self.assertEqual(self.action(), ("normal", "添加 3 个空行并保存"))
@@ -107,7 +153,8 @@ class WindowFlowTests(support.WindowTestCase):
         self.load(self.write("好.txt", "第一章\n\n正文。\n"))
 
         self.assertIn("前后都已有空行", self.status())
-        self.assertEqual(self.box(self.panel.titles_box), "1\t第一章")
+        self.assertEqual(self.box(self.panel.titles_box), "1\t第一章\n2\t")
+        self.assertEqual(self.box(self.panel.spaced_box), "1\t第一章\n2\t")
         self.assertEqual(self.action(), ("disabled", "保存"))
 
     def test_text_without_titles_cannot_be_saved(self):
@@ -127,7 +174,7 @@ class WindowFlowTests(support.WindowTestCase):
         self.panel.refresh()
         self.settle()
 
-        self.assertEqual(self.box(self.panel.titles_box), "2\t2024 前言")
+        self.assertEqual(self.box(self.panel.titles_box), "1\t正文。\n\n2\t2024 前言\n\n3\t正文。")
         self.assertEqual(self.action(), ("normal", "添加 2 个空行并保存"))
 
         self.panel.numbered.set(False)
@@ -147,7 +194,7 @@ class WindowFlowTests(support.WindowTestCase):
 
         self.load(self.write("论文.txt", "正文。\n2024 概述\n正文。\n"))
 
-        self.assertEqual(self.box(self.panel.titles_box), "2\t2024 概述")
+        self.assertEqual(self.box(self.panel.titles_box), "1\t正文。\n\n2\t2024 概述\n\n3\t正文。")
 
     def test_existing_output_needs_confirming(self):
         self.write("书_spaced.txt", "keep")
