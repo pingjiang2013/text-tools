@@ -178,6 +178,12 @@ class OpenLineTests(support.WindowTestCase):
             ("fullwidth", "converted_box", ["6\t　　第三章 A"]),
             ("remove-blank", "kept_box", ["4\t正文。", "6\t　　第三章 Ａ"]),
             (
+                "body-indent",
+                "indented_box",
+                ["2\t　　正文。", "4\t　　正文。", "7\t　　正文。", "", "标题行（不加缩进）：",
+                 "1\t第一章", "3\t第二章", "6\t第三章　Ａ"],
+            ),
+            (
                 "title-spacing",
                 "spaced_box",
                 ["1\t第一章", "+\t", "2\t正文。", "+\t", "3\t第二章", "+\t", "4\t正文。",

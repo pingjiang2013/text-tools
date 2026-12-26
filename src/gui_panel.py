@@ -200,14 +200,6 @@ def list_text(rows: list, *notes) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
-def titles_text(titles: list, out_of_sequence: list = ()) -> str:
-    """Each title's line number and text, then the lines left as body text
-    because their chapter number breaks the sequence."""
-    return list_text(
-        listed_titles(titles), (OUT_OF_SEQUENCE, listed_titles(out_of_sequence))
-    )
-
-
 def line_of_original(row: int, text: str) -> int | None:
     """The file line on a row of a pane filled by clip_lines."""
     return row if row <= PREVIEW_LINES else None
@@ -536,7 +528,7 @@ class PreviewPanel(ToolPanel):
         self.build_results(self.results_card(1))
         self.actions_row(2, SAVE, self.save)
 
-    def text_boxes(self, results, *boxes, weights=(1, 1)) -> list:
+    def text_boxes(self, results, *boxes) -> list:
         """Text boxes side by side in the results card, for (title, line_of) pairs.
 
         line_of(row, text) gives the input file's line on a row, or None: that
@@ -546,7 +538,7 @@ class PreviewPanel(ToolPanel):
         results.grid_rowconfigure(2, weight=1)
         made = []
         for column, (title, line_of) in enumerate(boxes):
-            results.grid_columnconfigure(column, weight=weights[column], uniform="panes")
+            results.grid_columnconfigure(column, weight=1, uniform="panes")
             padx = (14 if column == 0 else 5, 14 if column == len(boxes) - 1 else 5)
             ctk.CTkLabel(
                 results, text=title, font=self.fonts.body, text_color=MUTED, anchor="w"

@@ -39,6 +39,26 @@ class TextTests(unittest.TestCase):
         )
 
 
+    def test_both_panes_have_the_same_line_on_each_row(self):
+        limit = gui.gui_panel.PREVIEW_LINES
+        lines = [f"第{n}章 名\n" if n % 2 else "正文。\n" for n in range(1, 2 * limit + 5)]
+        lines = [line.replace(f"第{n}章", f"第{n // 2 + 1}章") for n, line in enumerate(lines, 1)]
+
+        before, after = gui.changes_texts(lines, gui.core.indent_body(lines))
+
+        before, after = before.split("\n"), after.split("\n")
+        self.assertEqual(before[0], "2\t正文。")
+        self.assertEqual(after[0], "2\t　　正文。")
+        self.assertIn("1\t第1章　名", after)
+        self.assertEqual(
+            [row.split("\t")[0] for row in before], [row.split("\t")[0] for row in after]
+        )
+        self.assertEqual(before.count(f"…… 仅显示前 {limit} 个，共 {limit + 2} 个"), 2)
+
+    def test_nothing_to_list(self):
+        self.assertEqual(gui.changes_texts([], gui.core.indent_body([])), ("", ""))
+
+
 class WindowFlowTests(support.WindowTestCase):
     TOOL = "body-indent"
 
@@ -54,12 +74,14 @@ class WindowFlowTests(support.WindowTestCase):
         self.load(self.input)
 
         self.assertEqual(
-            self.box(self.panel.titles_box),
-            "1\t第一章\n5\t第二章 离别\n\n章节号不按顺序、当作正文的行：\n4\t第九章",
+            self.box(self.panel.original_box),
+            "2\t正文一。\n3\t　　　正文二。\n4\t第九章\n\n标题行（不加缩进）：\n1\t第一章\n"
+            "5\t第二章 离别\n\n章节号不按顺序、当作正文的行：\n4\t第九章",
         )
         self.assertEqual(
             self.box(self.panel.indented_box),
-            "第一章\n　　正文一。\n　　正文二。\n　　第九章\n第二章　离别\n　　正文三。",
+            "2\t　　正文一。\n3\t　　正文二。\n4\t　　第九章\n\n标题行（不加缩进）：\n1\t第一章\n"
+            "5\t第二章　离别\n\n章节号不按顺序、当作正文的行：\n4\t第九章",
         )
         self.assertEqual(
             self.status(),
@@ -93,9 +115,8 @@ class WindowFlowTests(support.WindowTestCase):
         # unindented ones as the rest of the paragraph above.
         self.load(self.write("段落.txt", "　　他走进房间。\n她看着他。\n　　他坐了下来。\n"))
 
-        self.assertEqual(
-            self.box(self.panel.indented_box), "　　他走进房间。\n　　她看着他。\n　　他坐了下来。"
-        )
+        self.assertEqual(self.box(self.panel.original_box), "2\t她看着他。")
+        self.assertEqual(self.box(self.panel.indented_box), "2\t　　她看着他。")
         self.assertEqual(self.action(), ("normal", "调整 1 行并保存"))
 
     def test_non_utf8_input_is_saved_as_utf8(self):
@@ -168,7 +189,7 @@ class WindowFlowTests(support.WindowTestCase):
 
         self.app.input_path.set(self.input + "x")
 
-        self.assertEqual(self.box(self.panel.titles_box), "")
+        self.assertEqual(self.box(self.panel.original_box), "")
         self.assertEqual(self.box(self.panel.indented_box), "")
         self.assertEqual(self.action(), ("disabled", "保存"))
 

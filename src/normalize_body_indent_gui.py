@@ -10,9 +10,10 @@
 """The 正文缩进 tool of the 文本工具 window, for normalize_body_indent.py.
 
 Run with ``uv run normalize_body_indent_gui.py`` to open the window at this
-tool. Reading a file lists the title lines, which stay as they are but for
-half-width spaces made full-width, and shows the text with every other
-non-blank line starting with two full-width spaces, whatever indent it had.
+tool. Reading a file lists the lines whose indent changes and beside them the
+same lines as they will be: every non-blank line but the titles starts with two
+full-width spaces, whatever indent it had. The title lines follow, which stay
+as they are but for half-width spaces made full-width.
 Unlike 换行修复, no lines are joined, so it suits text with one paragraph per
 line. The text is written as UTF-8 with each line's own line ending. Nothing is
 written until Save is pressed, an existing output file needs confirming, and
@@ -26,15 +27,18 @@ import sys
 import gui_panel
 import normalize_body_indent as core
 from gui_panel import (
+    OUT_OF_SEQUENCE,
     PreviewPanel,
-    clip_lines,
     file_summary,
     line_of_listed,
+    list_text,
+    listed,
+    listed_titles,
     set_text,
-    titles_text,
 )
 
 TOOL = "body-indent"
+TITLES = "标题行（不加缩进）"  # Heads the titles, below the lines to indent.
 
 
 def preview_summary(
@@ -74,6 +78,30 @@ def saved_changes(result: core.BodyIndentResult) -> str:
     return "，".join(parts)
 
 
+def changes_texts(lines: list, result: core.BodyIndentResult) -> tuple:
+    """The text of the two panes: the lines before and after the change.
+
+    Both list the body lines whose indent changes, then every title, then the
+    chapter numbers taken as body text, so the same line is on the same row.
+    """
+    titles = [number for number, _ in result.titles]
+    kept = set(titles)
+    changed = [
+        number
+        for number, (old, new) in enumerate(zip(lines, result.lines), 1)
+        if old != new and number not in kept
+    ]
+
+    def pane(shown: list) -> str:
+        return list_text(
+            [listed(number, shown[number - 1]) for number in changed],
+            (TITLES, listed_titles([(number, shown[number - 1]) for number in titles])),
+            (OUT_OF_SEQUENCE, listed_titles(result.out_of_sequence)),
+        )
+
+    return pane(lines), pane(result.lines)
+
+
 class Panel(PreviewPanel):
     key = TOOL
     title = "正文缩进"
@@ -86,16 +114,19 @@ class Panel(PreviewPanel):
         return core.indent_body(document.lines)
 
     def build_results(self, results) -> None:
-        self.titles_box, self.indented_box = self.text_boxes(
+        self.original_box, self.indented_box = self.text_boxes(
             results,
-            ("标题行（行号和原内容）", line_of_listed),
-            ("调整缩进后", None),
-            weights=(2, 3),
+            ("将调整的行（行号和原内容）", line_of_listed),
+            ("调整后（行号和新内容）", line_of_listed),
         )
+        # An indent makes a line longer, so wrapped rows would drift apart.
+        for box in (self.original_box, self.indented_box):
+            box.configure(wrap="none")
 
     def fill_boxes(self, result: core.BodyIndentResult) -> None:
-        set_text(self.titles_box, titles_text(result.titles, result.out_of_sequence))
-        set_text(self.indented_box, clip_lines(result.lines))
+        before, after = changes_texts(self.document.lines, result)
+        set_text(self.original_box, before)
+        set_text(self.indented_box, after)
 
     def summary(self, result: core.BodyIndentResult) -> str:
         return preview_summary(
